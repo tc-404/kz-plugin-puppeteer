@@ -1,20 +1,20 @@
- import {useState, useEffect, useCallback, useRef} from 'react'
+import {useState, useEffect, useCallback, useRef} from 'react'
 import {
     Globe,
     Image,
     Settings as SettingsIcon,
     AlertCircle,
-    Download,
-    Check,
     Info,
     Monitor,
     Server,
-    Trash2,
-    Lock
+    Lock,
+    RefreshCw,
+    ExternalLink,
+    Smartphone,
 } from 'lucide-react'
-import {authFetch, noAuthFetch} from '../utils/api'
+import {authFetch} from '../utils/api'
 import {showToast} from '../hooks/useToast'
-import type {PluginConfig, ChromeStatus, ChromeProgress} from '../types'
+import type {PluginConfig, BrowserEnvironment, InstalledBrowser} from '../types'
 
 // 默认浏览器启动参数（与后端 DEFAULT_BROWSER_CONFIG.args 保持一致）
 const defaultBrowserArgs = [
@@ -35,6 +35,7 @@ const defaultBrowserArgs = [
 ]
 
 const defaultSettings = {
+    browserId: 'auto' as 'auto' | 'chrome' | 'edge' | 'chromium',
     maxPages: 10,
     lockTimeout: 30000,
     executablePath: '',
@@ -54,6 +55,7 @@ const defaultSettings = {
 
 function getInitialConfig() {
     return {
+        browserId: defaultSettings.browserId,
         maxPages: defaultSettings.maxPages,
         lockTimeout: defaultSettings.lockTimeout,
         executablePath: '',
@@ -74,84 +76,134 @@ function getInitialConfig() {
 
 function getResetConfig() {
     return {
-        maxPages: defaultSettings.maxPages,
-        lockTimeout: defaultSettings.lockTimeout,
-        executablePath: '',
-        browserWSEndpoint: '',
-        browserArgs: '',
-        headless: true,
-        defaultWidth: defaultSettings.defaultWidth,
-        defaultHeight: defaultSettings.defaultHeight,
-        defaultScale: defaultSettings.defaultScale,
-        debug: false,
+        ...getInitialConfig(),
         autoStart: defaultSettings.autoStart,
-        proxyServer: '',
-        proxyUsername: '',
-        proxyPassword: '',
-        proxyBypassList: '',
     }
+}
+
+/** args 数组 → 输入框文本：兼容旧配置里 --window-size=800 / 600 被拆成两项的情况 */
+function argsToText(args: string[]): string {
+    const parts: string[] = []
+    for (const raw of args || []) {
+        const arg = String(raw || '').trim()
+        if (!arg) continue
+        if (arg.startsWith('-')) parts.push(arg)
+        else if (parts.length) parts[parts.length - 1] += ' ' + arg
+        else parts.push(arg)
+    }
+    return parts
+        .map((p) => p.replace(/^(--window-size=)(\d+)\s+(\d+)$/, '$1$2,$3'))
+        .join(', ')
+}
+
+/** 输入框文本 → args 数组：只在下一个 "--" 参数前分逗号，避免拆坏 --window-size=800,600 */
+function textToArgs(text: string): string[] {
+    return (text || '')
+        .split(/,\s*(?=--)|[\r\n]+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+}
+
+function platformLabel(env: BrowserEnvironment | null): string {
+    if (!env) return ''
+    if (env.platform === 'win32') return 'Windows'
+    if (env.platform === 'darwin') return 'macOS'
+    if (env.platform === 'android') return 'Android / Termux'
+    return env.platform || 'Linux'
+}
+
+function installPhaseLabel(phase?: string): string {
+    switch (phase) {
+        case 'resolving': return '解析下载地址'
+        case 'downloading': return '下载中'
+        case 'extracting': return '解压中'
+        case 'deps': return '安装运行依赖'
+        case 'verifying': return '校验中'
+        case 'done': return '安装完成'
+        case 'error': return '安装失败'
+        default: return '准备中'
+    }
+}
+
+function browserBadgeText(type: string): string {
+    if (type === 'chrome') return 'C'
+    if (type === 'edge') return 'E'
+    if (type === 'brave') return 'B'
+    return 'Cr'
+}
+
+function BrowserRow({
+    browser,
+    actionLabel,
+    onAction,
+}: {
+    browser: InstalledBrowser
+    actionLabel?: string
+    onAction?: () => void
+}) {
+    return (
+        <div className="flex flex-col gap-3 rounded-control border border-line bg-muted px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 items-center gap-3">
+                <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-control border border-line bg-surface text-[12px] font-semibold text-ink">
+                    {browserBadgeText(browser.type)}
+                </div>
+                <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[13px] font-medium capitalize text-ink">{browser.type}</span>
+                        {browser.managed && (
+                            <span className="badge badge-primary">咔咔珂托管</span>
+                        )}
+                        {browser.channel !== 'stable' && (
+                            <span className="badge badge-neutral uppercase">
+                                {browser.channel}
+                            </span>
+                        )}
+                    </div>
+                    <div className="mt-1 truncate font-mono text-[12px] text-ink-3" title={browser.executablePath}>
+                        {browser.executablePath}
+                    </div>
+                </div>
+            </div>
+            <div className="flex flex-shrink-0 items-center gap-3 self-end sm:self-auto">
+                {browser.version && <span className="tabular text-[12px] text-ink-3">{browser.version}</span>}
+                {actionLabel && onAction && (
+                    <button onClick={onAction} className="btn btn-secondary btn-sm">
+                        {actionLabel}
+                    </button>
+                )}
+            </div>
+        </div>
+    )
 }
 
 export default function SettingsPage() {
     const [config, setConfig] = useState(getInitialConfig())
-
-    const [status, setStatus] = useState<ChromeStatus | null>(null)
-    const [version, setVersion] = useState('')
-    const [source, setSource] = useState('NPMMIRROR')
-    const [installDeps, setInstallDeps] = useState(true)
-    const [progress, setProgress] = useState<ChromeProgress | null>(null)
-    const [isInstalling, setIsInstalling] = useState(false)
+    const [env, setEnv] = useState<BrowserEnvironment | null>(null)
     const [showResetConfirm, setShowResetConfirm] = useState(false)
-    const [showUninstallConfirm, setShowUninstallConfirm] = useState(false)
-    const progressTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+    const [installingId, setInstallingId] = useState<'chrome' | 'edge' | 'chromium' | null>(null)
+    const [installJob, setInstallJob] = useState<{ phase: string; percent: number; message: string } | null>(null)
     const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const installTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const loadedRef = useRef(false)
+    const dirtyRef = useRef(false)
 
-    const loadChromeStatus = useCallback(async () => {
+    const stopInstallPolling = () => {
+        if (installTimerRef.current) {
+            clearTimeout(installTimerRef.current)
+            installTimerRef.current = null
+        }
+    }
+
+    useEffect(() => () => stopInstallPolling(), [])
+
+    const loadEnvironment = useCallback(async () => {
         try {
-            const data = await noAuthFetch<ChromeStatus>('/chrome/status')
-            if (data.code === 0 && data.data) {
-                setStatus(data.data)
-                if (data.data.isInstalling && data.data.progress) {
-                    setProgress(data.data.progress)
-                    setIsInstalling(true)
-                    startProgressPolling()
-                }
-            }
+            const data = await authFetch<BrowserEnvironment>('/environment')
+            if (data.code === 0 && data.data) setEnv(data.data)
         } catch (e) {
-            console.error('Failed to load Chrome status:', e)
+            console.error('Failed to load browser environment:', e)
         }
     }, [])
-
-    const startProgressPolling = () => {
-        if (progressTimerRef.current) return
-        progressTimerRef.current = setInterval(async () => {
-            try {
-                const data = await noAuthFetch<{ isInstalling: boolean; progress: ChromeProgress }>('/chrome/progress')
-                if (data.code === 0 && data.data) {
-                    setProgress(data.data.progress)
-                    if (!data.data.isInstalling) {
-                        stopProgressPolling()
-                        setIsInstalling(false)
-                        // 安装完成后刷新 Chrome 状态和配置
-                        loadChromeStatus()
-                        loadSettings()
-                        if (data.data.progress?.status === 'completed') {
-                            showToast('Chrome 安装完成，浏览器已自动启动', 'success')
-                        }
-                    }
-                }
-            } catch (e) {
-                console.error('Failed to fetch progress:', e)
-            }
-        }, 1000)
-    }
-
-    const stopProgressPolling = () => {
-        if (progressTimerRef.current) {
-            clearInterval(progressTimerRef.current)
-            progressTimerRef.current = null
-        }
-    }
 
     const loadSettings = useCallback(async () => {
         try {
@@ -159,11 +211,12 @@ export default function SettingsPage() {
             if (data.code === 0 && data.data) {
                 const cfg = data.data
                 setConfig({
+                    browserId: cfg.browser?.browserId || 'auto',
                     maxPages: cfg.browser?.maxPages || defaultSettings.maxPages,
                     lockTimeout: cfg.browser?.timeout || defaultSettings.lockTimeout,
                     executablePath: cfg.browser?.executablePath || '',
                     browserWSEndpoint: cfg.browser?.browserWSEndpoint || '',
-                    browserArgs: (cfg.browser?.args || []).join(','),
+                    browserArgs: argsToText(cfg.browser?.args || []),
                     headless: cfg.browser?.headless !== false,
                     defaultWidth: cfg.browser?.defaultViewportWidth || defaultSettings.defaultWidth,
                     defaultHeight: cfg.browser?.defaultViewportHeight || defaultSettings.defaultHeight,
@@ -178,182 +231,449 @@ export default function SettingsPage() {
             }
         } catch (e) {
             showToast('加载配置失败: ' + (e as Error).message, 'error')
+        } finally {
+            loadedRef.current = true
         }
     }, [])
 
     useEffect(() => {
-        loadSettings()
-        loadChromeStatus()
-    }, [loadSettings, loadChromeStatus])
+        void loadSettings()
+        void loadEnvironment()
+    }, [loadSettings, loadEnvironment])
 
-    const saveSettings = useCallback(async (showSuccess = true) => {
+    const buildConfigPayload = useCallback(() => ({
+        enabled: config.autoStart,
+        debug: config.debug,
+        browser: {
+            browserId: config.browserId,
+            maxPages: config.maxPages,
+            timeout: config.lockTimeout,
+            headless: config.headless,
+            executablePath: config.executablePath.trim(),
+            browserWSEndpoint: config.browserWSEndpoint.trim(),
+            args: textToArgs(config.browserArgs),
+            defaultViewportWidth: config.defaultWidth,
+            defaultViewportHeight: config.defaultHeight,
+            deviceScaleFactor: config.defaultScale,
+            // 始终提交完整对象，留空即清除旧代理配置
+            proxy: {
+                server: config.proxyServer.trim(),
+                username: config.proxyUsername || undefined,
+                password: config.proxyPassword || undefined,
+                bypassList: config.proxyBypassList || undefined,
+            },
+        },
+    }), [config])
+
+    const saveSettings = useCallback(async (showSuccess = false) => {
+        if (!loadedRef.current) return
         try {
-            const configData = {
-                enabled: config.autoStart,
-                browser: {
-                    maxPages: config.maxPages,
-                    timeout: config.lockTimeout,
-                    headless: config.headless,
-                    executablePath: config.executablePath || undefined,
-                    browserWSEndpoint: config.browserWSEndpoint || undefined,
-                    args: config.browserArgs ? config.browserArgs.split(',').map(s => s.trim()).filter(Boolean) : undefined,
-                    defaultViewportWidth: config.defaultWidth,
-                    defaultViewportHeight: config.defaultHeight,
-                    deviceScaleFactor: config.defaultScale,
-                    proxy: config.proxyServer ? {
-                        server: config.proxyServer,
-                        username: config.proxyUsername || undefined,
-                        password: config.proxyPassword || undefined,
-                        bypassList: config.proxyBypassList || undefined,
-                    } : undefined,
-                },
-                debug: config.debug,
-            }
-
             await authFetch('/config', {
                 method: 'POST',
-                body: JSON.stringify(configData),
+                body: JSON.stringify(buildConfigPayload()),
             })
-
-            if (showSuccess) {
-                showToast('配置已保存', 'success')
-            }
+            if (showSuccess) showToast('配置已保存', 'success')
         } catch (e) {
             showToast('保存失败: ' + (e as Error).message, 'error')
         }
-    }, [config])
-
-    const debounceSave = useCallback(() => {
-        if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
-        saveTimerRef.current = setTimeout(() => saveSettings(false), 800)
-    }, [saveSettings])
+    }, [buildConfigPayload])
 
     const updateConfig = <K extends keyof typeof config>(key: K, value: typeof config[K]) => {
-        setConfig(prev => ({...prev, [key]: value}))
+        dirtyRef.current = true
+        setConfig((prev) => ({...prev, [key]: value}))
     }
 
-    // 监听配置变化，自动保存
+    // 配置变化自动保存（拖动输入框时防抖）
     useEffect(() => {
-        debounceSave()
-    }, [config, debounceSave])
+        if (!loadedRef.current || !dirtyRef.current) return
+        if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+        saveTimerRef.current = setTimeout(() => {
+            dirtyRef.current = false
+            void saveSettings(false)
+        }, 800)
+    }, [config, saveSettings])
 
     const handleResetClick = async () => {
-        if (showResetConfirm) {
-            // 第二次点击，执行重置
-            setShowResetConfirm(false)
-            showToast('正在恢复默认配置...', 'info')
-
-            // 设置本地状态为默认值
-            const newConfig = getResetConfig()
-            setConfig(newConfig)
-
-            try {
-                // 保存到后端
-                await authFetch('/config', {
-                    method: 'POST',
-                    body: JSON.stringify({
-                        enabled: newConfig.autoStart,
-                        debug: false,
-                        browser: {
-                            maxPages: newConfig.maxPages,
-                            timeout: newConfig.lockTimeout,
-                            executablePath: '',
-                            browserWSEndpoint: '',
-                            args: [],
-                            headless: true,
-                            defaultViewportWidth: newConfig.defaultWidth,
-                            defaultViewportHeight: newConfig.defaultHeight,
-                            deviceScaleFactor: newConfig.defaultScale,
-                        },
-                    }),
-                })
-                showToast('已恢复默认配置', 'success')
-            } catch (e) {
-                showToast('恢复默认配置失败: ' + (e as Error).message, 'error')
-            }
-        } else {
-            // 第一次点击，显示确认状态
+        if (!showResetConfirm) {
             setShowResetConfirm(true)
-            // 3秒后自动取消确认状态
             setTimeout(() => setShowResetConfirm(false), 3000)
+            return
         }
-    }
-
-    const installChrome = async () => {
+        setShowResetConfirm(false)
+        const newConfig = getResetConfig()
+        dirtyRef.current = false
+        setConfig(newConfig)
         try {
-            showToast('正在启动安装...', 'info')
-            setProgress({status: 'downloading', progress: 0, message: '准备中...'})
-            setIsInstalling(true)
-
-            const data = await authFetch('/chrome/install', {
+            await authFetch('/config', {
                 method: 'POST',
                 body: JSON.stringify({
-                    version: version || undefined,
-                    source,
-                    installDeps,
+                    enabled: newConfig.autoStart,
+                    debug: false,
+                    browser: {
+                        browserId: 'auto',
+                        maxPages: newConfig.maxPages,
+                        timeout: newConfig.lockTimeout,
+                        executablePath: '',
+                        browserWSEndpoint: '',
+                        args: [],
+                        headless: true,
+                        defaultViewportWidth: newConfig.defaultWidth,
+                        defaultViewportHeight: newConfig.defaultHeight,
+                        deviceScaleFactor: newConfig.defaultScale,
+                        proxy: {server: ''},
+                    },
                 }),
             })
-
-            if (data.code === 0) {
-                showToast('安装任务已启动', 'success')
-                startProgressPolling()
-            } else {
-                showToast('启动安装失败: ' + data.message, 'error')
-                setIsInstalling(false)
-            }
+            showToast('已恢复默认配置', 'success')
         } catch (e) {
-            showToast('启动安装失败: ' + (e as Error).message, 'error')
-            setIsInstalling(false)
+            showToast('恢复默认配置失败: ' + (e as Error).message, 'error')
         }
     }
 
-    const uninstallChrome = async () => {
-        // 使用非模态确认方式，避免 window.confirm 被 iframe 拦截或样式问题
-        if (showUninstallConfirm) {
-            setShowUninstallConfirm(false)
-            showToast('正在卸载 Chrome...', 'info')
-            try {
-                const data = await authFetch('/chrome/uninstall', {method: 'POST'})
-                const success = data.code === 0
-                showToast(data.message || (success ? '卸载成功' : '卸载失败'), success ? 'success' : 'error')
-                // 卸载后刷新状态
-                setTimeout(() => {
-                    loadChromeStatus()
-                }, 1000)
-            } catch (e) {
-                showToast('卸载失败: ' + (e as Error).message, 'error')
+    const useKakakeBrowser = (id: 'chrome' | 'edge' | 'chromium') => {
+        // 用托管浏览器：指定优先浏览器 + 清空自定义路径（自定义路径优先级更高）
+        dirtyRef.current = true
+        setConfig((prev) => ({...prev, browserId: id, executablePath: ''}))
+        showToast(`已选择咔咔珂托管浏览器：${id}`, 'success')
+    }
+
+    const useSystemBrowserPath = (p: string) => {
+        dirtyRef.current = true
+        setConfig((prev) => ({...prev, executablePath: p}))
+        showToast('已填入浏览器路径', 'success')
+    }
+
+    // 「立即安装」：走插件内置安装器（不依赖宿主的 /api/browser/install，旧版咔咔珂缺 unzip 也能装）。
+    // 下载 Chrome for Testing 官方包并解压到咔咔珂托管目录 data/runtime-deps/browsers/<id>，与咔咔珂共用。
+    const installManaged = async (browserId: 'chrome' | 'edge' | 'chromium') => {
+        if (installingId || env?.isAndroid) return;
+        const startedAt = Date.now();
+        const label = browserId === 'chrome' ? 'Chrome' : browserId === 'chromium' ? 'Chromium' : 'Edge';
+        setInstallingId(browserId);
+        setInstallJob({ phase: 'resolving', percent: 0, message: '正在启动安装…' });
+
+        try {
+            const res = await authFetch('/browser/install', {
+                method: 'POST',
+                body: JSON.stringify({ browserId }),
+            });
+            if (res.code !== 0) throw new Error(res.message || '启动安装失败');
+        } catch (e) {
+            setInstallingId(null);
+            setInstallJob(null);
+            const msg = e instanceof Error ? e.message : String(e);
+            showToast(`启动安装失败：${msg}`, 'error');
+            return;
+        }
+
+        const finish = async (ok: boolean, message: string) => {
+            stopInstallPolling();
+            setInstallingId(null);
+            setInstallJob(null);
+            showToast(message, ok ? 'success' : 'error');
+            if (!ok) {
+                void loadEnvironment();
+                return;
             }
-        } else {
-            setShowUninstallConfirm(true)
-            // 3秒后自动取消确认状态
-            setTimeout(() => setShowUninstallConfirm(false), 3000)
-        }
+            await loadEnvironment();
+            // 自动重启插件浏览器，让新安装的托管浏览器立即生效（auto 优先托管 Chrome → Chromium）
+            try {
+                const r = await authFetch('/browser/restart', { method: 'POST' });
+                if (r.code === 0) showToast('已切换到新安装的浏览器', 'success');
+            } catch {
+                showToast('安装完成；如未切换请到仪表盘点击「重启」', 'info');
+            }
+        };
+
+        const poll = async () => {
+            try {
+                const res = await authFetch<any>('/browser/install/status');
+                const job = res.data || {};
+                const jobStartedAt = job.startedAt ? new Date(job.startedAt).getTime() : 0;
+                // 忽略开始安装前遗留的旧任务状态
+                const stale = jobStartedAt > 0 && jobStartedAt < startedAt - 1500;
+
+                if (!stale && job.phase && job.phase !== 'idle') {
+                    if (job.browserId === browserId || !job.browserId) {
+                        setInstallJob({
+                            phase: job.phase,
+                            percent: Number(job.percent) || 0,
+                            message: job.message || '',
+                        });
+                        if (job.phase === 'done') {
+                            await finish(true, `${label} 安装完成`);
+                            return;
+                        }
+                        if (job.phase === 'error') {
+                            await finish(false, job.error || job.message || `${label} 安装失败`);
+                            return;
+                        }
+                    } else if (!['done', 'error'].includes(job.phase)) {
+                        setInstallJob({
+                            phase: job.phase,
+                            percent: Number(job.percent) || 0,
+                            message: job.message || '',
+                        });
+                    }
+                }
+                installTimerRef.current = setTimeout(() => { void poll(); }, 900);
+            } catch (e) {
+                const msg = e instanceof Error ? e.message : String(e);
+                if (msg.includes('401') || msg.includes('Unauthorized')) {
+                    await finish(false, '未登录或登录已失效，请从咔咔珂控制台打开本页面');
+                    return;
+                }
+                // 网络抖动等临时失败：继续轮询
+                installTimerRef.current = setTimeout(() => { void poll(); }, 1500);
+            }
+        };
+
+        installTimerRef.current = setTimeout(() => { void poll(); }, 500);
     }
 
-    const getProgressColor = () => {
-        if (!progress) return 'bg-primary'
-        if (progress.status === 'completed') return 'bg-green-500'
-        if (progress.status === 'failed') return 'bg-red-500'
-        return 'bg-primary'
-    }
+    const renderToolsLink = env?.renderToolsPath || '/render-tools'
+    const systemBrowsers = (env?.systemBrowsers || []).filter((b) => !b.managed)
 
     return (
-        <div className="max-w-4xl mx-auto space-y-6 pb-24">
-            {/* Browser Settings */}
-            <div className="bg-white dark:bg-[#1a1b1d] rounded-lg border border-gray-200 dark:border-gray-800 p-6">
-                <div className="flex items-center gap-3 mb-6 border-b border-gray-100 dark:border-gray-800 pb-4">
-                    <Globe size={20} className="text-gray-900 dark:text-gray-100"/>
-                    <div>
-                        <h3 className="font-bold text-base text-gray-900 dark:text-white">浏览器设置</h3>
-                        <p className="text-xs text-gray-500 mt-0.5">Puppeteer 实例与连接配置</p>
+        <div className="mx-auto max-w-[960px] space-y-4 pb-4 md:space-y-6">
+            {/* 浏览器环境 */}
+            <section className="card card-pad">
+                <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                        <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-control bg-primary-soft text-primary">
+                            <Monitor size={18} />
+                        </span>
+                        <div>
+                            <h3 className="text-[15px] font-semibold text-ink">浏览器环境</h3>
+                            <p className="mt-0.5 text-[12px] text-ink-3">
+                                {platformLabel(env)}{env?.arch ? ` (${env.arch})` : ''} · 浏览器由咔咔珂统一安装与管理
+                            </p>
+                        </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <button
+                            onClick={() => { void loadEnvironment(); showToast('已重新检测浏览器环境', 'info') }}
+                            className="btn btn-secondary btn-sm"
+                        >
+                            <RefreshCw size={13} />
+                            重新检测
+                        </button>
+                        {!env?.isAndroid && (
+                            <a
+                                href={renderToolsLink}
+                                target="_top"
+                                className="btn btn-soft-primary btn-sm no-underline"
+                            >
+                                <ExternalLink size={13} />
+                                咔咔珂渲染工具
+                            </a>
+                        )}
+                    </div>
+                </header>
+
+                {/* 当前连接状态 */}
+                <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-1.5 rounded-control border border-line bg-muted px-4 py-3 text-[12px] text-ink-2">
+                    <span className="flex items-center gap-2">
+                        <span className={`h-2 w-2 rounded-full ${env?.active?.connected ? 'bg-success' : 'bg-danger'}`} />
+                        <span className="font-medium text-ink">{env?.active?.connected ? '浏览器已连接' : '浏览器未连接'}</span>
+                    </span>
+                    <span>提供方：{env?.active?.providerLabel || env?.active?.provider || '—（首次渲染时自动连接）'}</span>
+                    {env?.active?.cdpUrl && <span className="font-mono">CDP：{env.active.cdpUrl}</span>}
+                    {env?.active?.version && <span>版本：{env.active.version}</span>}
+                </div>
+
+                {/* 说明 */}
+                <div className="mb-5 flex gap-2.5 rounded-control border border-info/20 bg-info-soft px-4 py-3 text-[12.5px] leading-relaxed text-info">
+                    <Info size={15} className="mt-0.5 flex-shrink-0" />
+                    <div className="space-y-1">
+                        {env?.isAndroid ? (
+                            <p>
+                                当前为 Android 环境：使用咔咔珂内置的系统 WebView（CDP 桥接）作为渲染引擎，不需要安装桌面 Chrome。
+                                渲染时共用控制台 WebView 并串行执行，结束后恢复页面；频繁渲染建议在下方填写远程浏览器地址。
+                            </p>
+                        ) : (
+                            <>
+                                <p>
+                                    本插件<strong>内置浏览器安装器</strong>：点「立即安装」会下载 Chrome for Testing 官方包，
+                                    解压到与咔咔珂相同的托管目录（不依赖系统 unzip / PowerShell，旧版咔咔珂同样可用）。
+                                    Chrome / Chromium 也可继续在咔咔珂控制台「渲染工具 → 浏览器环境」中管理，插件会自动复用。
+                                </p>
+                                <p>
+                                    <strong>Edge 不在咔咔珂托管范围</strong>（微软官方只提供需管理员权限的系统安装包，咔咔珂无法托管下载）：
+                                    本插件只使用系统已安装的 Edge，可在下方系统浏览器列表中直接填入。
+                                </p>
+                            </>
+                        )}
                     </div>
                 </div>
 
-                <div className="space-y-5">
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                {env?.isAndroid ? (
+                    <div className="flex items-start gap-3 rounded-control border border-line bg-muted px-4 py-4">
+                        <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-control border border-line bg-surface text-primary">
+                            <Smartphone size={16} />
+                        </span>
                         <div>
-                            <label
-                                className="text-[10px] font-semibold text-gray-500 uppercase mb-1.5 block tracking-wider">最大页面数</label>
+                            <div className="text-[13px] font-medium text-ink">Android 系统 WebView（CDP 桥接）</div>
+                            <p className="mt-1 text-[12px] leading-relaxed text-ink-3">
+                                咔咔珂 Android 版不提供渲染工具，也不下载桌面 Chrome；应用启动时会自动把系统 WebView 的 CDP 桥接到 127.0.0.1:9333，
+                                本插件直接复用系统 WebView 渲染，无需安装浏览器。若需要更高并发或独立实例，请在下方填写远程浏览器地址。
+                            </p>
+                        </div>
+                    </div>
+                ) : (
+                    <>
+                {/* 托管浏览器 */}
+                <div className="mb-5">
+                    <div className="mb-2 flex flex-wrap items-baseline justify-between gap-1">
+                        <h4 className="text-[13px] font-semibold text-ink">咔咔珂托管浏览器</h4>
+                        <span className="text-[12px] text-ink-3">仅 Chrome / Chromium 支持托管下载</span>
+                    </div>
+                    <div className="space-y-2">
+                        {(env?.kakakeBrowsers || []).map((b) => (
+                            <div
+                                key={b.id}
+                                className="flex flex-col gap-3 rounded-control border border-line bg-muted px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                            >
+                                <div className="flex min-w-0 items-center gap-3">
+                                    <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-control border border-line bg-surface text-[12px] font-semibold text-ink">
+                                        {browserBadgeText(b.id)}
+                                    </div>
+                                    <div className="min-w-0">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span className="text-[13.5px] font-medium text-ink">{b.label}</span>
+                                            {b.installed ? (
+                                                <span className="badge badge-success">已安装</span>
+                                            ) : (
+                                                <span className="badge badge-neutral">未安装</span>
+                                            )}
+                                            <span className="text-[12px] text-ink-3">
+                                                {b.setting.mode === 'always' ? '常驻' : b.setting.mode === 'plugin' ? '插件模式' : '用完即停'} · 端口 {b.setting.port}
+                                            </span>
+                                        </div>
+                                        <div className="mt-1 truncate font-mono text-[12px] text-ink-3" title={b.executablePath || undefined}>
+                                            {b.installed && b.executablePath
+                                                ? b.executablePath
+                                                : env?.isAndroid
+                                                    ? 'Android 使用系统 WebView，无需安装'
+                                                    : '未安装 · 可点「立即安装」或前往咔咔珂「渲染工具」'}
+                                        </div>
+                                        {installingId === b.id && installJob && (
+                                            <div className="mt-2">
+                                                <div className="mb-1.5 flex items-center justify-between gap-2 text-[12px] text-primary">
+                                                    <span className="truncate">
+                                                        {installPhaseLabel(installJob.phase)}
+                                                        {installJob.message ? ` · ${installJob.message}` : ''}
+                                                    </span>
+                                                    <span className="tabular flex-shrink-0 font-mono">{Math.round(installJob.percent)}%</span>
+                                                </div>
+                                                <div className="h-1.5 overflow-hidden rounded-pill bg-line">
+                                                    <div
+                                                        className="h-full rounded-pill bg-primary transition-all duration-300"
+                                                        style={{ width: `${Math.max(3, Math.min(100, installJob.percent))}%` }}
+                                                    />
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                                <div className="flex flex-shrink-0 flex-wrap items-center gap-2">
+                                    {b.installed ? (
+                                        <button
+                                            onClick={() => useKakakeBrowser(b.id)}
+                                            className="btn btn-secondary btn-sm"
+                                        >
+                                            设为优先
+                                        </button>
+                                    ) : env?.isAndroid ? (
+                                        <span className="text-[12px] text-ink-3">使用系统 WebView</span>
+                                    ) : (
+                                        <>
+                                            <button
+                                                onClick={() => { void installManaged(b.id) }}
+                                                disabled={!!installingId}
+                                                className="btn btn-primary btn-sm"
+                                            >
+                                                {installingId === b.id ? '安装中…' : '立即安装'}
+                                            </button>
+                                            <a
+                                                href={renderToolsLink}
+                                                target="_top"
+                                                className="btn btn-secondary btn-sm no-underline"
+                                            >
+                                                咔咔珂安装
+                                            </a>
+                                        </>
+                                    )}
+                                </div>
+                            </div>
+                        ))}
+                        {!env && (
+                            <div className="rounded-control border border-dashed border-line px-4 py-4 text-center text-[12px] text-ink-3">
+                                正在检测浏览器环境…
+                            </div>
+                        )}
+                    </div>
+                </div>
+
+                {/* 系统浏览器 */}
+                <div>
+                    <div className="mb-2 flex items-center gap-2">
+                        <Server size={14} className="text-ink-3" />
+                        <h4 className="text-[13px] font-semibold text-ink">系统已安装浏览器</h4>
+                        <span className="text-[12px] text-ink-3">自动探测</span>
+                    </div>
+                    {systemBrowsers.length > 0 ? (
+                        <div className="space-y-2">
+                            {systemBrowsers.map((b, index) => (
+                                <BrowserRow
+                                    key={`${b.executablePath}-${index}`}
+                                    browser={b}
+                                    actionLabel="填入路径"
+                                    onAction={() => useSystemBrowserPath(b.executablePath)}
+                                />
+                            ))}
+                        </div>
+                    ) : (
+                        <div className="rounded-control border border-dashed border-line px-4 py-4 text-center text-[12px] text-ink-3">
+                            未探测到系统浏览器。请到咔咔珂「渲染工具」安装托管浏览器，或在下方手动填写浏览器路径 / 远程浏览器地址。
+                        </div>
+                    )}
+                </div>
+                    </>
+                )}
+            </section>
+
+            {/* 浏览器设置 */}
+            <section className="card card-pad">
+                <header className="mb-5 flex items-start gap-3">
+                    <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-control bg-primary-soft text-primary">
+                        <Globe size={18} />
+                    </span>
+                    <div>
+                        <h3 className="text-[15px] font-semibold text-ink">浏览器设置</h3>
+                        <p className="mt-0.5 text-[12px] text-ink-3">Puppeteer 实例与连接配置</p>
+                    </div>
+                </header>
+
+                <div className="space-y-5">
+                    <div>
+                        <label className="label">优先浏览器</label>
+                        <select
+                            value={config.browserId}
+                            onChange={(e) => updateConfig('browserId', e.target.value as typeof config.browserId)}
+                            className="input-field"
+                        >
+                            <option value="auto">自动（咔咔珂托管 Chrome / Chromium → 系统 Chrome / Edge / Chromium）</option>
+                            <option value="chrome">Chrome（咔咔珂托管优先，其次系统 Chrome）</option>
+                            <option value="chromium">Chromium（咔咔珂托管优先，其次系统 Chromium）</option>
+                            <option value="edge">Edge（仅系统已安装）</option>
+                        </select>
+                        <p className="hint">仅在未填写自定义路径与远程地址时生效；Edge 无法由咔咔珂托管安装，只能使用系统已安装版本</p>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5">
+                        <div>
+                            <label className="label">最大页面数</label>
                             <input
                                 type="number"
                                 value={config.maxPages}
@@ -363,14 +683,10 @@ export default function SettingsPage() {
                                 min={1}
                                 max={50}
                             />
-                            <p className="text-[10px] text-gray-400 mt-1">
-                                同时打开的页面上限，超过将排队等待
-                            </p>
+                            <p className="hint">同时打开的页面上限，超过将排队等待</p>
                         </div>
                         <div>
-                            <label
-                                className="text-[10px] font-semibold text-gray-500 uppercase mb-1.5 block tracking-wider">超时时间
-                                (ms)</label>
+                            <label className="label">超时时间 (ms)</label>
                             <input
                                 type="number"
                                 value={config.lockTimeout}
@@ -379,127 +695,111 @@ export default function SettingsPage() {
                                 placeholder="30000"
                                 step={1000}
                             />
-                            <p className="text-[10px] text-gray-400 mt-1">
-                                截图任务最大执行时间
-                            </p>
+                            <p className="hint">截图任务最大执行时间</p>
                         </div>
                     </div>
 
                     <div>
-                        <label
-                            className="text-[10px] font-semibold text-gray-500 uppercase mb-1.5 block tracking-wider">本地浏览器路径</label>
+                        <label className="label">自定义浏览器路径</label>
                         <input
                             type="text"
                             value={config.executablePath}
                             onChange={(e) => updateConfig('executablePath', e.target.value)}
-                            className="input-field font-mono text-sm"
-                            placeholder="C:\Program Files\Google\Chrome\Application\chrome.exe"
+                            className="input-field font-mono text-[12.5px]"
+                            placeholder="留空自动探测咔咔珂托管浏览器 / 系统浏览器"
                         />
-                        <p className="text-[10px] text-gray-400 mt-1">
-                            留空则尝试自动查找或使用下载的 Chrome
-                        </p>
+                        <p className="hint">优先级高于自动探测；点击上方系统浏览器的「填入路径」可快速选择</p>
                     </div>
 
                     <div>
-                        <label
-                            className="text-[10px] font-semibold text-gray-500 uppercase mb-1.5 block tracking-wider">远程浏览器地址
-                            (WebSocket)</label>
+                        <label className="label">远程浏览器地址 (WebSocket)</label>
                         <input
                             type="text"
                             value={config.browserWSEndpoint}
                             onChange={(e) => updateConfig('browserWSEndpoint', e.target.value)}
-                            className="input-field font-mono text-sm"
+                            className="input-field font-mono text-[12.5px]"
                             placeholder="ws://chrome:3000 或 ws://localhost:9222/devtools/browser/..."
                         />
-                        <p className="text-[10px] text-gray-400 mt-1">
-                            连接远程浏览器的 WebSocket 地址。设置后将忽略本地浏览器路径。
-                        </p>
+                        <p className="hint">优先级最高；设置后将忽略本地浏览器（适合 Docker / 远程浏览器 / Android 设备）</p>
                     </div>
 
                     <div>
-                        <label
-                            className="text-[10px] font-semibold text-gray-500 uppercase mb-1.5 block tracking-wider">启动参数</label>
+                        <label className="label">启动参数</label>
                         <input
                             type="text"
                             value={config.browserArgs}
                             onChange={(e) => updateConfig('browserArgs', e.target.value)}
-                            className="input-field font-mono text-sm"
+                            className="input-field font-mono text-[12.5px]"
                             placeholder="--no-sandbox,--disable-setuid-sandbox"
                         />
-                        <p className="text-[10px] text-gray-400 mt-1">浏览器启动参数，多个参数用逗号分隔</p>
+                        <p className="hint">多个参数用逗号分隔（只在下一个 -- 前分逗号，不会拆坏 --window-size=800,600）；留空使用默认参数。咔咔珂托管浏览器的额外参数由咔咔珂渲染工具管理</p>
                     </div>
 
-                    {/* Proxy Settings */}
-                    <div className="mt-6 pt-4 border-t border-gray-100 dark:border-gray-800">
-                        <div className="flex items-center gap-2 mb-4">
-                            <Lock size={14} className="text-gray-400"/>
-                            <span
-                                className="text-xs font-semibold text-gray-500 uppercase tracking-wider">代理服务器配置</span>
+                    {/* 代理 */}
+                    <div className="mt-6 border-t border-line pt-5">
+                        <div className="mb-1 flex flex-wrap items-center gap-2">
+                            <Lock size={14} className="text-ink-3" />
+                            <h4 className="text-[13px] font-semibold text-ink">代理服务器</h4>
+                            <span className="badge badge-neutral">仅插件自行拉起浏览器时生效</span>
                         </div>
+                        <p className="mb-4 text-[12px] leading-relaxed text-ink-3">
+                            适用于自定义路径、系统浏览器，以及本插件自动拉起托管浏览器的场景。
+                            咔咔珂托管浏览器已在运行时（CDP 复用）、远程浏览器和 Android WebView 无法注入代理参数；
+                            需要给托管实例配代理时，请在代理软件中按端口 / 进程接管。
+                        </p>
                         <div className="space-y-4">
                             <div>
-                                <label
-                                    className="text-[10px] font-semibold text-gray-500 uppercase mb-1.5 block tracking-wider">代理服务器地址</label>
+                                <label className="label">代理服务器地址</label>
                                 <input
                                     type="text"
                                     value={config.proxyServer}
                                     onChange={(e) => updateConfig('proxyServer', e.target.value)}
-                                    className="input-field font-mono text-sm"
+                                    className="input-field font-mono text-[12.5px]"
                                     placeholder="http://127.0.0.1:7890 或 socks5://127.0.0.1:1080"
                                 />
-                                <p className="text-[10px] text-gray-400 mt-1">
-                                    格式: protocol://host:port，例如 http://127.0.0.1:7890，socks5://127.0.0.1:1080
-                                </p>
                             </div>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                                 <div>
-                                    <label
-                                        className="text-[10px] font-semibold text-gray-500 uppercase mb-1.5 block tracking-wider">代理用户名</label>
+                                    <label className="label">代理用户名</label>
                                     <input
                                         type="text"
                                         value={config.proxyUsername}
                                         onChange={(e) => updateConfig('proxyUsername', e.target.value)}
-                                        className="input-field font-mono text-sm"
+                                        className="input-field font-mono text-[12.5px]"
                                         placeholder="可选"
                                     />
                                 </div>
                                 <div>
-                                    <label
-                                        className="text-[10px] font-semibold text-gray-500 uppercase mb-1.5 block tracking-wider">代理密码</label>
+                                    <label className="label">代理密码</label>
                                     <input
                                         type="password"
                                         value={config.proxyPassword}
                                         onChange={(e) => updateConfig('proxyPassword', e.target.value)}
-                                        className="input-field font-mono text-sm"
+                                        className="input-field font-mono text-[12.5px]"
                                         placeholder="可选"
                                     />
                                 </div>
                             </div>
                             <div>
-                                <label
-                                    className="text-[10px] font-semibold text-gray-500 uppercase mb-1.5 block tracking-wider">Bypass
-                                    列表</label>
+                                <label className="label">Bypass 列表</label>
                                 <input
                                     type="text"
                                     value={config.proxyBypassList}
                                     onChange={(e) => updateConfig('proxyBypassList', e.target.value)}
-                                    className="input-field font-mono text-sm"
-                                    placeholder="localhost,127.0.0.1,.local"
+                                    className="input-field font-mono text-[12.5px]"
+                                    placeholder="localhost;127.0.0.1;*.local"
                                 />
-                                <p className="text-[10px] text-gray-400 mt-1">
-                                    逗号分隔的域名列表，这些域名不走代理
-                                </p>
+                                <p className="hint">多个规则用分号或逗号分隔，支持 *.local 这类通配；留空表示全部走代理</p>
                             </div>
                         </div>
                     </div>
 
-                    <div
-                        className="flex items-center justify-between p-3 bg-gray-50 dark:bg-[#202124] rounded-md border border-gray-100 dark:border-gray-800">
+                    <div className="flex items-start justify-between gap-4 rounded-control border border-line bg-muted px-4 py-3">
                         <div>
-                            <div className="font-medium text-sm text-gray-900 dark:text-gray-200">无头模式</div>
-                            <div className="text-xs text-gray-500">隐藏浏览器窗口运行</div>
+                            <div className="text-[13px] font-medium text-ink">无头模式</div>
+                            <div className="mt-0.5 text-[12px] leading-relaxed text-ink-3">自定义路径 / 系统浏览器启动时隐藏窗口；咔咔珂托管浏览器遵循渲染工具设置</div>
                         </div>
-                        <label className="toggle-switch scale-90 origin-right">
+                        <label className="toggle-switch mt-0.5 flex-shrink-0">
                             <input
                                 type="checkbox"
                                 checked={config.headless}
@@ -509,80 +809,76 @@ export default function SettingsPage() {
                         </label>
                     </div>
                 </div>
-            </div>
+            </section>
 
-            {/* Render Defaults */}
-            <div className="bg-white dark:bg-[#1a1b1d] rounded-lg border border-gray-200 dark:border-gray-800 p-6">
-                <div className="flex items-center gap-3 mb-6 border-b border-gray-100 dark:border-gray-800 pb-4">
-                    <Image size={20} className="text-gray-900 dark:text-gray-100"/>
+            {/* 渲染默认值 */}
+            <section className="card card-pad">
+                <header className="mb-5 flex items-start gap-3">
+                    <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-control bg-primary-soft text-primary">
+                        <Image size={18} />
+                    </span>
                     <div>
-                        <h3 className="font-bold text-base text-gray-900 dark:text-white">渲染默认值</h3>
-                        <p className="text-xs text-gray-500 mt-0.5">截图渲染的默认参数</p>
+                        <h3 className="text-[15px] font-semibold text-ink">渲染默认值</h3>
+                        <p className="mt-0.5 text-[12px] text-ink-3">截图渲染的默认参数</p>
                     </div>
-                </div>
-
-                <div className="space-y-4">
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        <div>
-                            <label
-                                className="text-[10px] font-semibold text-gray-500 uppercase mb-1.5 block tracking-wider">默认宽度</label>
-                            <input
-                                type="number"
-                                value={config.defaultWidth}
-                                onChange={(e) => updateConfig('defaultWidth', parseInt(e.target.value) || 1280)}
-                                className="input-field"
-                                placeholder="1280"
-                                min={100}
-                            />
-                        </div>
-                        <div>
-                            <label
-                                className="text-[10px] font-semibold text-gray-500 uppercase mb-1.5 block tracking-wider">默认高度</label>
-                            <input
-                                type="number"
-                                value={config.defaultHeight}
-                                onChange={(e) => updateConfig('defaultHeight', parseInt(e.target.value) || 800)}
-                                className="input-field"
-                                placeholder="800"
-                                min={100}
-                            />
-                        </div>
-                        <div>
-                            <label
-                                className="text-[10px] font-semibold text-gray-500 uppercase mb-1.5 block tracking-wider">设备缩放</label>
-                            <input
-                                type="number"
-                                value={config.defaultScale}
-                                onChange={(e) => updateConfig('defaultScale', parseFloat(e.target.value) || 2)}
-                                className="input-field"
-                                placeholder="2"
-                                min={0.5}
-                                max={4}
-                                step={0.5}
-                            />
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            {/* Other Settings */}
-            <div className="bg-white dark:bg-[#1a1b1d] rounded-lg border border-gray-200 dark:border-gray-800 p-6">
-                <div className="flex items-center gap-3 mb-6 border-b border-gray-100 dark:border-gray-800 pb-4">
-                    <SettingsIcon size={20} className="text-gray-900 dark:text-gray-100"/>
+                </header>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-3 md:gap-5">
                     <div>
-                        <h3 className="font-bold text-base text-gray-900 dark:text-white">其他设置</h3>
-                        <p className="text-xs text-gray-500 mt-0.5">调试与高级选项</p>
+                        <label className="label">默认宽度</label>
+                        <input
+                            type="number"
+                            value={config.defaultWidth}
+                            onChange={(e) => updateConfig('defaultWidth', parseInt(e.target.value) || 800)}
+                            className="input-field"
+                            placeholder="800"
+                            min={100}
+                        />
+                    </div>
+                    <div>
+                        <label className="label">默认高度</label>
+                        <input
+                            type="number"
+                            value={config.defaultHeight}
+                            onChange={(e) => updateConfig('defaultHeight', parseInt(e.target.value) || 600)}
+                            className="input-field"
+                            placeholder="600"
+                            min={100}
+                        />
+                    </div>
+                    <div>
+                        <label className="label">设备缩放</label>
+                        <input
+                            type="number"
+                            value={config.defaultScale}
+                            onChange={(e) => updateConfig('defaultScale', parseFloat(e.target.value) || 1)}
+                            className="input-field"
+                            placeholder="1"
+                            min={0.5}
+                            max={4}
+                            step={0.5}
+                        />
                     </div>
                 </div>
+            </section>
 
-                <div className="space-y-3">
-                    <div
-                        className="flex items-center justify-between p-3 bg-gray-50 dark:bg-[#202124] rounded-md border border-gray-100 dark:border-gray-800">
+            {/* 其他设置 */}
+            <section className="card card-pad">
+                <header className="mb-5 flex items-start gap-3">
+                    <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-control bg-primary-soft text-primary">
+                        <SettingsIcon size={18} />
+                    </span>
+                    <div>
+                        <h3 className="text-[15px] font-semibold text-ink">其他设置</h3>
+                        <p className="mt-0.5 text-[12px] text-ink-3">调试与高级选项</p>
+                    </div>
+                </header>
+                <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-4 rounded-control border border-line bg-muted px-4 py-3">
                         <div>
-                            <div className="font-medium text-sm text-gray-900 dark:text-gray-200">调试模式</div>
-                            <div className="text-xs text-gray-500">启用后输出详细日志到控制台</div>
+                            <div className="text-[13px] font-medium text-ink">调试模式</div>
+                            <div className="mt-0.5 text-[12px] text-ink-3">启用后输出详细日志到咔咔珂「日志」页</div>
                         </div>
-                        <label className="toggle-switch scale-90 origin-right">
+                        <label className="toggle-switch mt-0.5 flex-shrink-0">
                             <input
                                 type="checkbox"
                                 checked={config.debug}
@@ -591,14 +887,12 @@ export default function SettingsPage() {
                             <div className="slider"></div>
                         </label>
                     </div>
-
-                    <div
-                        className="flex items-center justify-between p-3 bg-gray-50 dark:bg-[#202124] rounded-md border border-gray-100 dark:border-gray-800">
+                    <div className="flex items-start justify-between gap-4 rounded-control border border-line bg-muted px-4 py-3">
                         <div>
-                            <div className="font-medium text-sm text-gray-900 dark:text-gray-200">自动启动浏览器</div>
-                            <div className="text-xs text-gray-500">插件加载时自动启动浏览器实例</div>
+                            <div className="text-[13px] font-medium text-ink">启用渲染服务</div>
+                            <div className="mt-0.5 text-[12px] text-ink-3">插件加载时自动尝试连接浏览器；关闭后渲染接口不可用</div>
                         </div>
-                        <label className="toggle-switch scale-90 origin-right">
+                        <label className="toggle-switch mt-0.5 flex-shrink-0">
                             <input
                                 type="checkbox"
                                 checked={config.autoStart}
@@ -607,278 +901,25 @@ export default function SettingsPage() {
                             <div className="slider"></div>
                         </label>
                     </div>
-
-                    {/* 重置配置 */}
-                    <div
-                        className="flex items-center justify-between p-3 bg-gray-50 dark:bg-[#202124] rounded-md border border-gray-100 dark:border-gray-800">
+                    <div className="flex items-start justify-between gap-4 rounded-control border border-line bg-muted px-4 py-3">
                         <div>
-                            <div className="font-medium text-sm text-gray-900 dark:text-gray-200">重置配置</div>
-                            <div className="text-xs text-gray-500">恢复所有设置为默认值</div>
+                            <div className="text-[13px] font-medium text-ink">重置配置</div>
+                            <div className="mt-0.5 text-[12px] text-ink-3">恢复所有设置为默认值</div>
                         </div>
                         <button
                             onClick={handleResetClick}
-                            className={`btn text-xs px-3 py-1.5 border shadow-none transition-all ${showResetConfirm
-                                ? 'bg-red-600 hover:bg-red-700 text-white border-red-600 animate-pulse'
-                                : 'bg-red-50 hover:bg-red-100 dark:bg-red-900/10 dark:hover:bg-red-900/30 text-red-600 dark:text-red-400 border-red-200 dark:border-red-900/30'
+                            className={`btn btn-sm flex-shrink-0 ${showResetConfirm
+                                ? 'bg-danger text-surface hover:bg-danger/90'
+                                : 'btn-soft-danger'
                             }`}
                             title="恢复所有设置为默认值"
                         >
-                            <AlertCircle size={14} className="mr-1.5 inline"/>
-                            {showResetConfirm ? '再次点击确认重置' : '重置配置'}
+                            <AlertCircle size={13} />
+                            {showResetConfirm ? '再次点击确认' : '重置配置'}
                         </button>
                     </div>
                 </div>
-            </div>
-
-            {/* Chrome Setup */}
-            <div className="bg-white dark:bg-[#1a1b1d] rounded-lg border border-gray-200 dark:border-gray-800 p-6">
-                <div
-                    className="flex items-center justify-between mb-6 border-b border-gray-100 dark:border-gray-800 pb-4">
-                    <div className="flex items-center gap-3">
-                        <Download size={20} className="text-gray-900 dark:text-gray-100"/>
-                        <div>
-                            <h3 className="font-bold text-base text-gray-900 dark:text-white">环境管理</h3>
-                            <p className="text-xs text-gray-500 mt-0.5">
-                                {status?.platform === 'win32'
-                                    ? (status?.windowsVersion || 'Windows')
-                                    : status?.platform === 'darwin' ? 'macOS' : 'Linux'}
-                                {status?.arch ? ` (${status.arch})` : ''} 环境浏览器管理
-                            </p>
-                        </div>
-                    </div>
-
-                    {status?.canInstall && (
-                        <button
-                            onClick={uninstallChrome}
-                            className={`btn text-xs px-3 py-1.5 border shadow-none transition-all ${showUninstallConfirm
-                                ? 'bg-red-600 hover:bg-red-700 text-white border-red-600 animate-pulse'
-                                : 'bg-red-50 hover:bg-red-100 dark:bg-red-900/10 dark:hover:bg-red-900/30 text-red-600 dark:text-red-400 border-red-200 dark:border-red-900/30'
-                            }`}
-                            title="卸载内置 Chrome（如果浏览器损坏可尝试此操作）"
-                        >
-                            <Trash2 size={14} className="mr-1.5"/>
-                            {showUninstallConfirm ? '再次点击确认卸载' : '卸载 Chrome'}
-                        </button>
-                    )}
-                </div>
-
-                {/* 已安装的浏览器列表 */}
-                {status?.installedBrowsers && status.installedBrowsers.length > 0 && (
-                    <div className="mb-4">
-                        <label className="text-[10px] font-semibold text-gray-500 uppercase mb-2 block tracking-wider">
-                            <Monitor size={12} className="inline mr-1 mb-0.5"/>
-                            系统已安装的浏览器
-                        </label>
-                        <div className="space-y-2">
-                            {status.installedBrowsers.map((browser, index) => (
-                                <div
-                                    key={index}
-                                    className="p-3 bg-gray-50 dark:bg-[#202124] rounded-lg border border-gray-200 dark:border-gray-700 flex items-center justify-between group hover:border-primary/50 transition-colors"
-                                >
-                                    <div className="flex items-center gap-3">
-                                        <div
-                                            className={`w-8 h-8 rounded-lg flex items-center justify-center text-white text-xs font-bold shadow-sm ${browser.type === 'chrome' ? 'bg-[#4285F4]' :
-                                                browser.type === 'edge' ? 'bg-[#0078D7]' :
-                                                    browser.type === 'brave' ? 'bg-[#FF5500]' :
-                                                        'bg-gray-500'
-                                            }`}>
-                                            {browser.type === 'chrome' ? 'C' :
-                                                browser.type === 'edge' ? 'E' :
-                                                    browser.type === 'brave' ? 'B' : 'Cr'}
-                                        </div>
-                                        <div>
-                                            <div
-                                                className="font-medium text-sm capitalize text-gray-900 dark:text-gray-200">
-                                                {browser.type}
-                                                {browser.channel !== 'stable' && (
-                                                    <span
-                                                        className="ml-2 px-1.5 py-0.5 text-[10px] bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300 rounded font-bold uppercase">
-                                                        {browser.channel}
-                                                    </span>
-                                                )}
-                                            </div>
-                                            <div className="text-xs text-gray-500 font-mono truncate max-w-[300px]"
-                                                 title={browser.executablePath}>
-                                                {browser.executablePath}
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div className="text-right">
-                                        {browser.version && (
-                                            <div className="text-xs text-gray-500 mb-1">{browser.version}</div>
-                                        )}
-                                        <button
-                                            onClick={() => {
-                                                updateConfig('executablePath', browser.executablePath)
-                                                showToast('已选择浏览器路径', 'success')
-                                            }}
-                                            className="text-xs font-medium text-primary hover:text-primary/80 opacity-0 group-hover:opacity-100 transition-opacity"
-                                        >
-                                            使用此浏览器
-                                        </button>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                )}
-
-                {/* 环境提示 */}
-                <div className={`mb-4 p-3 rounded-md border ${status?.canInstall
-                    ? 'bg-blue-50 dark:bg-blue-900/10 border-blue-100 dark:border-blue-900/20'
-                    : 'bg-amber-50 dark:bg-amber-900/10 border-amber-100 dark:border-amber-900/20'}`}>
-                    <div className={`flex gap-2 text-sm ${status?.canInstall
-                        ? 'text-blue-700 dark:text-blue-300'
-                        : 'text-amber-700 dark:text-amber-300'}`}>
-                        <Info size={16} className="flex-shrink-0 mt-0.5"/>
-                        <div>
-                            <p className="font-bold text-xs uppercase tracking-wide mb-1">环境说明</p>
-                            <p className={`text-xs leading-relaxed ${status?.canInstall
-                                ? 'text-blue-600 dark:text-blue-400'
-                                : 'text-amber-600 dark:text-amber-400'}`}>
-                                {status?.canInstall ? (
-                                    <>
-                                        检测到 {status?.platform === 'win32'
-                                        ? (status?.windowsVersion ? status.windowsVersion : 'Windows')
-                                        : status?.platform === 'darwin' ? 'macOS' : 'Linux'}
-                                        {status?.linuxDistro ? ` (${status.linuxDistro})` : ''} 环境，
-                                        支持自动下载安装 Chrome for Testing。
-                                        如果您使用远程浏览器或已配置本地 Chrome 路径，无需使用此功能。
-                                    </>
-                                ) : (
-                                    <span className="whitespace-pre-wrap">
-                                        {status?.cannotInstallReason || '当前平台不支持自动安装 Chrome。建议使用远程浏览器连接或手动安装 Chrome/Chromium。'}
-                                    </span>
-                                )}
-                            </p>
-                        </div>
-                    </div>
-                </div>
-
-                {/* 远程浏览器推荐 */}
-                {!status?.canInstall && (
-                    <div
-                        className="mb-4 p-4 bg-green-50 dark:bg-green-900/10 rounded-md border border-green-100 dark:border-green-900/20">
-                        <div className="flex gap-3">
-                            <Server size={18} className="text-green-600 dark:text-green-500 flex-shrink-0 mt-0.5"/>
-                            <div>
-                                <p className="font-bold text-xs uppercase tracking-wide mb-1 text-green-700 dark:text-green-300">推荐：使用远程浏览器</p>
-                                <p className="text-xs mt-1 text-green-600 dark:text-green-400 leading-relaxed">
-                                    您可以使用 Docker 运行一个独立的 Chrome 容器，然后通过 WebSocket 连接：
-                                </p>
-                                <div
-                                    className="mt-2 p-2 bg-gray-900 rounded text-xs font-mono text-green-400 overflow-x-auto border border-gray-800">
-                                    docker run -d --name chrome -p 3000:3000 browserless/chrome
-                                </div>
-                                <p className="text-xs mt-2 text-green-600 dark:text-green-400">
-                                    然后在上方「远程浏览器地址」填入：<code
-                                    className="px-1 py-0.5 bg-green-100 dark:bg-green-900/30 rounded font-bold">ws://localhost:3000</code>
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-                )}
-
-                {/* Chrome 安装选项 */}
-                {status?.canInstall && (
-                    <div className="space-y-4 pt-4 border-t border-gray-100 dark:border-gray-800">
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            <div>
-                                <label
-                                    className="text-[10px] font-semibold text-gray-500 uppercase mb-1.5 block tracking-wider">Chrome
-                                    版本</label>
-                                <input
-                                    type="text"
-                                    value={version}
-                                    onChange={(e) => setVersion(e.target.value)}
-                                    className="input-field font-mono text-sm"
-                                    placeholder={status?.defaultVersion || '131.0.6778.204'}
-                                />
-                            </div>
-                            <div>
-                                <label
-                                    className="text-[10px] font-semibold text-gray-500 uppercase mb-1.5 block tracking-wider">下载源</label>
-                                <select
-                                    value={source}
-                                    onChange={(e) => setSource(e.target.value)}
-                                    className="input-field text-sm"
-                                >
-                                    <option value="NPMMIRROR">NPM 镜像 CDN (国内推荐)</option>
-                                    <option value="NPMMIRROR_REGISTRY">淘宝源 Registry (备用)</option>
-                                    <option value="GOOGLE">Google 官方源</option>
-                                </select>
-                                <div className="text-xs text-gray-400 mt-1">国内用户推荐使用 NPM 镜像源，下载速度更快
-                                </div>
-                            </div>
-                        </div>
-
-                        {status?.platform === 'linux' && (
-                            <div
-                                className="flex items-center justify-between p-3 bg-gray-50 dark:bg-[#202124] rounded-md border border-gray-100 dark:border-gray-800">
-                                <div>
-                                    <div className="font-medium text-sm text-gray-900 dark:text-gray-200">安装系统依赖
-                                    </div>
-                                    <div className="text-xs text-gray-500">自动安装 Chrome 运行所需的系统库</div>
-                                </div>
-                                <label className="toggle-switch scale-90 origin-right">
-                                    <input
-                                        type="checkbox"
-                                        checked={installDeps}
-                                        onChange={(e) => setInstallDeps(e.target.checked)}
-                                    />
-                                    <div className="slider"></div>
-                                </label>
-                            </div>
-                        )}
-
-                        {(isInstalling || progress) && progress?.status !== 'idle' && (
-                            <div
-                                className="p-4 bg-gray-50 dark:bg-black/20 rounded-lg border border-gray-100 dark:border-gray-800">
-                                <div className="mb-2 flex justify-between text-xs font-medium">
-                                    <span
-                                        className="text-gray-600 dark:text-gray-400">{progress?.message || '处理中...'}</span>
-                                    <span
-                                        className="font-mono text-primary">{Math.round(progress?.progress || 0)}%</span>
-                                </div>
-                                <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2 overflow-hidden">
-                                    <div
-                                        className={`h-2 rounded-full transition-all duration-300 ${getProgressColor()}`}
-                                        style={{width: `${progress?.progress || 0}%`}}
-                                    ></div>
-                                </div>
-                                {progress?.downloadedBytes && progress?.totalBytes && (
-                                    <div className="mt-2 text-xs text-gray-500 font-mono">
-                                        {(progress.downloadedBytes / 1024 / 1024).toFixed(2)} MB
-                                        / {(progress.totalBytes / 1024 / 1024).toFixed(2)} MB
-                                        {progress.speed && ` | ${progress.speed}`}
-                                        {progress.eta && ` | 剩余 ${progress.eta}`}
-                                    </div>
-                                )}
-                            </div>
-                        )}
-
-                        <div className="flex gap-3 pt-2">
-                            {status?.installed ? (
-                                <div
-                                    className="flex-1 p-3 bg-green-50 dark:bg-green-900/10 rounded-md border border-green-200 dark:border-green-800 text-center text-sm font-medium text-green-700 dark:text-green-300 flex items-center justify-center gap-2">
-                                    <Check size={16}/>
-                                    Chrome 已安装 ({status.version})
-                                </div>
-                            ) : (
-                                <button
-                                    onClick={installChrome}
-                                    disabled={isInstalling}
-                                    className="btn btn-primary flex-1 disabled:opacity-50 text-sm font-medium py-2.5 shadow-sm"
-                                >
-                                    <Download size={16}/>
-                                    立即安装 Chrome
-                                </button>
-                            )}
-                        </div>
-                    </div>
-                )}
-            </div>
-
+            </section>
         </div>
     )
 }

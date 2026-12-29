@@ -6,6 +6,11 @@ export interface BrowserStatus {
     executablePath?: string
     browserWSEndpoint?: string
     mode?: 'local' | 'remote'
+    provider?: 'remote' | 'android-webview' | 'custom' | 'kakake-managed' | 'system'
+    providerLabel?: string
+    cdpUrl?: string
+    browserId?: string
+    owned?: boolean
     proxy?: {
         server?: string
         bypassList?: string
@@ -18,6 +23,8 @@ export interface PluginStatus {
     browser: BrowserStatus
     uptime: number
     uptimeFormatted: string
+    enabled?: boolean
+    version?: string
 }
 
 export interface ApiResponse<T = unknown> {
@@ -38,6 +45,7 @@ export interface PluginConfig {
     enabled: boolean
     debug: boolean
     browser: {
+        browserId?: 'auto' | 'chrome' | 'edge' | 'chromium'
         maxPages: number
         timeout: number
         headless: boolean
@@ -51,44 +59,45 @@ export interface PluginConfig {
     }
 }
 
-/** 已安装的浏览器信息 */
+export interface KakakeBrowserSetting {
+    mode: 'always' | 'plugin' | 'idle'
+    port: number
+    idleGraceSec: number
+    idleActiveSec: number
+    headless: boolean
+    extraArgs: string
+}
+
+export interface KakakeBrowserInfo {
+    id: 'chrome' | 'edge' | 'chromium'
+    label: string
+    installed: boolean
+    executablePath?: string
+    setting: KakakeBrowserSetting
+}
+
 export interface InstalledBrowser {
-    type: 'chrome' | 'chromium' | 'edge' | 'brave'
+    type: 'chrome' | 'chromium' | 'edge' | 'brave' | 'other'
     executablePath: string
-    version?: string
     source: string
     channel: string
+    version?: string
+    managed?: boolean
+    managedId?: 'chrome' | 'edge' | 'chromium'
 }
 
-export interface ChromeStatus {
+export interface BrowserEnvironment {
     platform: string
     arch: string
-    linuxDistro?: string
-    /** Windows 版本名称（如 Windows Server 2012 R2） */
-    windowsVersion?: string
-    defaultVersion: string
-    installed: boolean
-    version?: string
-    executablePath?: string
-    isInstalling: boolean
-    progress?: ChromeProgress
-    /** 是否支持自动安装 Chrome */
-    canInstall: boolean
-    /** 不支持安装的原因 */
-    cannotInstallReason?: string
-    /** 系统中已安装的浏览器列表 */
-    installedBrowsers?: InstalledBrowser[]
-}
-
-export interface ChromeProgress {
-    status: 'idle' | 'downloading' | 'extracting' | 'installing-deps' | 'completed' | 'failed'
-    progress: number
-    message: string
-    downloadedBytes?: number
-    totalBytes?: number
-    speed?: string
-    eta?: string
-    error?: string
+    isAndroid: boolean
+    dataDir: string
+    browsersDir: string
+    kakakeApiAvailable: boolean
+    kakakeBrowsers: KakakeBrowserInfo[]
+    systemBrowsers: InstalledBrowser[]
+    settings: Record<'chrome' | 'edge' | 'chromium', KakakeBrowserSetting>
+    active: BrowserStatus
+    renderToolsPath: string
 }
 
 export interface RenderOptions {

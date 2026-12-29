@@ -1,0 +1,8 @@
+{
+  "name": "kz-plugin-puppeteer",
+  "displayName": "Puppeteer 渲染服务",
+  "author": "tc-404",
+  "version": "1.1.0",
+  "entry": "index.mjs",
+  "description": "咔咔珂扩展插件：HTML/模板截图渲染服务，复用咔咔珂「渲染工具」托管的浏览器"
+}

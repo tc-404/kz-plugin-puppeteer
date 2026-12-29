@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import Sidebar from './components/Sidebar'
 import Header from './components/Header'
 import StatusPage from './pages/StatusPage'
@@ -21,6 +21,8 @@ const pageConfig: Record<PageId, { title: string; desc: string }> = {
 function App() {
     const [currentPage, setCurrentPage] = useState<PageId>('status')
     const [isScrolled, setIsScrolled] = useState(false)
+    const [mobileNavOpen, setMobileNavOpen] = useState(false)
+    const mainRef = useRef<HTMLElement>(null)
     const { status, fetchStatus } = useStatus()
 
     // 初始化主题
@@ -34,7 +36,13 @@ function App() {
     }, [fetchStatus])
 
     const handleScroll = (e: React.UIEvent<HTMLElement>) => {
-        setIsScrolled(e.currentTarget.scrollTop > 10)
+        setIsScrolled(e.currentTarget.scrollTop > 8)
+    }
+
+    const handlePageChange = (page: PageId) => {
+        setCurrentPage(page)
+        setMobileNavOpen(false)
+        mainRef.current?.scrollTo({ top: 0 })
     }
 
     const renderPage = () => {
@@ -53,14 +61,27 @@ function App() {
     }
 
     return (
-        <div className="flex h-screen overflow-hidden bg-gray-50 dark:bg-[#18191C] text-gray-800 dark:text-gray-200 transition-colors duration-300">
+        <div className="flex h-screen overflow-hidden bg-canvas text-ink">
             <ToastContainer />
 
-            <Sidebar currentPage={currentPage} onPageChange={setCurrentPage} />
+            <Sidebar
+                currentPage={currentPage}
+                onPageChange={handlePageChange}
+                mobileOpen={mobileNavOpen}
+                onClose={() => setMobileNavOpen(false)}
+            />
 
-            <div className="flex-1 flex flex-col overflow-hidden relative">
+            {mobileNavOpen && (
+                <div
+                    className="fixed inset-0 z-40 bg-black/40 md:hidden"
+                    onClick={() => setMobileNavOpen(false)}
+                />
+            )}
+
+            <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
                 <main
-                    className="flex-1 overflow-y-auto h-full relative"
+                    ref={mainRef}
+                    className="relative h-full flex-1 overflow-y-auto overflow-x-hidden"
                     onScroll={handleScroll}
                 >
                     <Header
@@ -69,9 +90,10 @@ function App() {
                         isScrolled={isScrolled}
                         status={status}
                         currentPage={currentPage}
+                        onOpenMenu={() => setMobileNavOpen(true)}
                     />
 
-                    <div className="px-4 md:px-8 pb-8">
+                    <div className="mx-auto w-full max-w-[1120px] px-4 pb-12 pt-4 sm:px-6 md:pt-6">
                         <div className="page-enter">
                             {renderPage()}
                         </div>

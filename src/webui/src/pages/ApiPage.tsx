@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { Zap, Image, Shield, Settings, ChevronDown } from 'lucide-react'
+import { Zap, Image, Shield, Settings, ChevronDown, Lock, Globe } from 'lucide-react'
 
 interface ApiEndpoint {
-    id: string
-    method: 'GET' | 'POST'
+    id: string;
+    method: 'GET' | 'POST' | 'GET|POST'
     path: string
     description: string
     noAuth?: boolean
@@ -13,76 +13,116 @@ interface ApiEndpoint {
 
 const apiEndpoints: { section: string; icon: React.ReactNode; items: ApiEndpoint[] }[] = [
     {
-        section: '核心服务',
-        icon: <Image size={24} className="text-primary" />,
+        section: '核心渲染',
+        icon: <Image size={18} className="text-primary" />,
         items: [
             {
                 id: 'api-screenshot',
                 method: 'POST',
                 path: '/screenshot',
-                description: '通用截图接口，支持 URL、本地文件路径或直接传入 HTML 字符串进行渲染。',
+                description: '通用截图接口，支持 URL、file:// 本地文件或直接传入 HTML 字符串。截图参数最全，适合需要分页、透明背景、等待条件的场景。',
                 noAuth: true,
                 params: [
-                    { name: 'file', type: 'string', required: true, desc: '目标内容 (URL / HTML代码 / 文件路径)' },
-                    { name: 'file_type', type: 'string', required: false, desc: '指定内容类型: url | htmlString | file | auto(默认)' },
-                    { name: 'selector', type: 'string', required: false, desc: 'CSS 选择器，只截取指定元素。默认 body' },
-                    { name: 'omitBackground', type: 'boolean', required: false, desc: '是否隐藏默认背景（设为透明）。默认 false' },
-                    { name: 'data', type: 'object', required: false, desc: 'Handlebars 模板数据，仅当 file 为模板时有效' },
-                    { name: 'waitSelector', type: 'string', required: false, desc: '等待该元素出现后再截图' },
+                    { name: 'file', type: 'string', required: true, desc: '目标内容：http(s) URL、file:// 路径或 HTML 字符串' },
+                    { name: 'file_type', type: 'string', required: false, desc: 'auto（默认，自动识别）| htmlString（明确按 HTML 渲染）' },
+                    { name: 'data', type: 'object', required: false, desc: '模板数据，支持 {{key}} 简单占位符替换（非 Handlebars）' },
+                    { name: 'selector', type: 'string', required: false, desc: 'CSS 选择器，只截取指定元素；默认 body' },
+                    { name: 'type', type: 'string', required: false, desc: 'png（默认）| jpeg | webp' },
+                    { name: 'quality', type: 'number', required: false, desc: 'jpeg / webp 质量 1–100，默认 90' },
+                    { name: 'encoding', type: 'string', required: false, desc: 'base64（默认）| binary' },
+                    { name: 'fullPage', type: 'boolean', required: false, desc: '是否截取整个页面，默认 false' },
+                    { name: 'omitBackground', type: 'boolean', required: false, desc: '隐藏默认背景（透明 PNG），默认 false' },
+                    { name: 'multiPage', type: 'boolean|number', required: false, desc: '分页截图：true 自动按 2000px 切分，或指定每页高度（px）' },
                     { name: 'setViewport', type: 'object', required: false, desc: '{ width, height, deviceScaleFactor }' },
+                    { name: 'pageGotoParams', type: 'object', required: false, desc: '{ waitUntil, timeout }；默认 waitUntil 为 load，等异步请求可显式传 networkidle0' },
+                    { name: 'waitForSelector', type: 'string', required: false, desc: '等待该选择器出现后再截图' },
+                    { name: 'waitForTimeout', type: 'number', required: false, desc: '截图前额外等待毫秒数' },
+                    { name: 'headers', type: 'object', required: false, desc: '请求 URL 时附加的 HTTP 头' },
+                    { name: 'retry', type: 'number', required: false, desc: '失败重试次数，默认 1' },
                 ],
                 response: `{
-                    "code": 0,
-                    "data": "Base64String...",  // 图片数据
-                    "message": "OK",
-                    "time": 150                 // 耗时(ms)
-                    }`,
+  "code": 0,
+  "data": "Base64String...",   // encoding=base64 时；multiPage 时为数组
+  "time": 121                  // 耗时(ms)
+}`,
             },
             {
                 id: 'api-render',
                 method: 'POST',
                 path: '/render',
-                description: '/screenshot 的语义化别名，专门用于 HTML 模板渲染。',
+                description: '/screenshot 的语义化别名，专门用于 HTML 模板渲染；html 优先于 file，selector 默认 body。',
                 noAuth: true,
                 params: [
-                    { name: 'html', type: 'string', required: true, desc: 'HTML 模板字符串' },
-                    { name: 'data', type: 'object', required: false, desc: '模板插值数据' },
+                    { name: 'html', type: 'string', required: true, desc: 'HTML 模板字符串（也可只传 file）' },
+                    { name: 'data', type: 'object', required: false, desc: '模板插值数据，替换 {{key}}' },
+                    { name: 'selector', type: 'string', required: false, desc: '元素选择器，默认 body；其余参数同 /screenshot' },
                 ],
+                response: `{
+  "code": 0,
+  "data": "Base64String...",
+  "time": 121
+}`,
             },
             {
                 id: 'api-screenshot-get',
                 method: 'GET',
                 path: '/screenshot',
-                description: '轻量级 URL 截图接口，适合快速调试或简单场景。',
+                description: '轻量级 URL 截图接口，适合快速调试；不支持 POST 接口里的分页、模板数据等高级参数。',
                 noAuth: true,
                 params: [
-                    { name: 'url', type: 'string', required: true, desc: '目标网页地址' },
-                    { name: 'width', type: 'number', required: false, desc: '视口宽度 (默认 1280)' },
-                    { name: 'height', type: 'number', required: false, desc: '视口高度 (默认 800)' },
+                    { name: 'url', type: 'string', required: true, desc: '目标网页地址（http/https）' },
                     { name: 'selector', type: 'string', required: false, desc: '元素选择器' },
-                    { name: 'raw', type: 'boolean', required: false, desc: '如果为 true，直接返回 image/png 流，不包装 JSON' },
+                    { name: 'fullPage', type: 'boolean', required: false, desc: '传 true 截取整页' },
+                    { name: 'type', type: 'string', required: false, desc: 'png（默认）| jpeg | webp' },
+                    { name: 'encoding', type: 'string', required: false, desc: 'base64（默认）| binary' },
+                    { name: 'raw', type: 'boolean', required: false, desc: '传 true 直接返回 image/* 图片流，不包 JSON' },
                 ],
             },
         ],
     },
     {
-        section: '浏览器控制',
-        icon: <Shield size={24} className="text-primary" />,
+        section: '浏览器与状态',
+        icon: <Shield size={18} className="text-primary" />,
         items: [
             {
                 id: 'api-browser-status',
                 method: 'GET',
                 path: '/browser/status',
-                description: '获取 Puppeteer 实例的详细状态。',
+                description: '获取当前 Puppeteer 实例的详细状态，包含咔咔珂托管浏览器 / Android WebView / 远程浏览器的来源信息。',
                 noAuth: true,
                 response: `{
   "code": 0,
   "data": {
-    "connected": true,      // 浏览器是否连接
-    "version": "Chrome...", // 版本信息
-    "pageCount": 1,         // 打开的页面数
-    "pid": 12345,           // 进程 ID
-    "executablePath": "..." // 浏览器路径
+    "connected": true,
+    "mode": "local",
+    "version": "Chrome/159.0.8154.112",
+    "pageCount": 1,
+    "provider": "kakake-managed",
+    "providerLabel": "咔咔珂托管 Chrome（插件拉起）",
+    "cdpUrl": "http://127.0.0.1:9333",
+    "browserId": "chrome",
+    "owned": true,
+    "proxy": { "server": "" },
+    "totalRenders": 12,
+    "failedRenders": 0
+  }
+}`,
+            },
+            {
+                id: 'api-sys-status',
+                method: 'GET',
+                path: '/status',
+                description: '获取插件整体运行统计与浏览器状态快照（网页后台顶栏每 5 秒刷新一次）。',
+                noAuth: true,
+                response: `{
+  "code": 0,
+  "data": {
+    "pluginName": "kz-plugin-puppeteer",
+    "version": "1.1.0",
+    "uptime": 128000,
+    "uptimeFormatted": "2分钟8秒",
+    "enabled": true,
+    "browser": { "connected": true, "totalRenders": 12, "failedRenders": 0, "pageCount": 1 }
   }
 }`,
             },
@@ -90,108 +130,155 @@ const apiEndpoints: { section: string; icon: React.ReactNode; items: ApiEndpoint
                 id: 'api-browser-ops',
                 method: 'POST',
                 path: '/browser/{action}',
-                description: '生命周期控制接口，支持 start, stop, restart。',
+                description: '生命周期控制，action 支持 start / stop / restart。需咔咔珂控制台登录（同源 Cookie）。',
                 noAuth: false,
-                response: `{ "code": 0, "message": "Browser started successfully" }`,
+                response: `{ "code": 0, "message": "浏览器已重启" }`,
             },
         ],
     },
     {
-        section: '系统配置',
-        icon: <Settings size={24} className="text-primary" />,
+        section: '后台配置与安装',
+        icon: <Settings size={18} className="text-primary" />,
         items: [
             {
-                id: 'api-sys-config',
-                method: 'POST',
-                path: '/config',
-                description: '热更新插件配置，实时生效（部分浏览器配置需重启生效）。',
+                id: 'api-sys-env',
+                method: 'GET',
+                path: '/environment',
+                description: '汇总咔咔珂托管浏览器（data/runtime-deps/browsers）、系统浏览器、当前连接状态与运行配置，供插件后台展示。',
                 noAuth: false,
                 response: `{
-  "browser": {
-    "headless": true,
-    "args": ["--no-sandbox"]
-  },
-  "maxPages": 10,
-  "lockTimeout": 30000
+  "code": 0,
+  "data": {
+    "platform": "linux", "arch": "arm64", "isAndroid": false,
+    "browsersDir": "data/runtime-deps/browsers",
+    "kakakeBrowsers": [ { "id": "chrome", "installed": true, "executablePath": "..." } ],
+    "systemBrowsers": [],
+    "active": { "connected": true, "providerLabel": "..." },
+    "renderToolsPath": "/render-tools"
+  }
 }`,
             },
             {
-                id: 'api-sys-status',
-                method: 'GET',
-                path: '/status',
-                description: '获取插件整体运行统计。',
-                noAuth: true,
+                id: 'api-sys-config',
+                method: 'GET|POST',
+                path: '/config',
+                description: '读取 / 热更新插件配置，保存在 data/kz-plugin-puppeteer/config.json。浏览器相关项在下次启动 / 重连后生效。',
+                noAuth: false,
                 response: `{
-  "totalRenders": 100,
-  "failedRenders": 2,
-  "uptimeFormatted": "2小时 15分"
+  "code": 0,
+  "message": "ok",
+  "data": {
+    "enabled": true,
+    "debug": false,
+    "browser": {
+      "browserId": "auto",
+      "maxPages": 10,
+      "timeout": 30000,
+      "headless": true,
+      "args": ["--no-sandbox"],
+      "defaultViewportWidth": 800,
+      "defaultViewportHeight": 600,
+      "deviceScaleFactor": 1,
+      "proxy": { "server": "" }
+    }
+  }
+}`,
+            },
+            {
+                id: 'api-browser-install',
+                method: 'POST',
+                path: '/browser/install',
+                description: '插件内置浏览器安装器：下载 Chrome for Testing 官方包，纯 Node 解压到咔咔珂同一托管目录（不依赖系统 unzip / PowerShell，旧版咔咔珂也可用）。body 传 {"browserId":"chrome"} 或 "chromium"；Android 不支持。',
+                noAuth: false,
+                params: [
+                    { name: 'browserId', type: 'string', required: true, desc: 'chrome | chromium（Edge 仅支持系统已安装版本）' },
+                ],
+                response: `{ "code": 0, "message": "已开始安装", "data": { "phase": "resolving", "percent": 2, "browserId": "chrome", "startedAt": "..." } }`,
+            },
+            {
+                id: 'api-browser-install-status',
+                method: 'GET',
+                path: '/browser/install/status',
+                description: '查询内置安装器进度，phase 为 resolving / downloading / extracting / deps / verifying / done / error。',
+                noAuth: false,
+                response: `{
+  "code": 0,
+  "data": {
+    "phase": "extracting", "percent": 80, "browserId": "chrome",
+    "message": "正在解压…（120/400）", "error": "", "startedAt": "..."
+  }
 }`,
             },
         ],
     },
 ]
 
+// 兼容 method-badge 样式：GET|POST 归到 POST 色系，宽度自适应
+function methodBadge(method: ApiEndpoint['method']): string {
+    if (method === 'GET') return 'method-badge method-GET'
+    if (method === 'GET|POST') return 'method-badge method-POST w-16'
+    return 'method-badge method-POST'
+}
+
 function ApiCard({ endpoint, isOpen, onToggle }: { endpoint: ApiEndpoint; isOpen: boolean; onToggle: () => void }) {
     return (
-        <div id={endpoint.id} className="bg-white dark:bg-[#1a1b1d] rounded-lg border border-gray-200 dark:border-gray-800 overflow-hidden mb-3">
-            <div className="p-4 flex items-center justify-between cursor-pointer select-none hover:bg-gray-50 dark:hover:bg-white/[0.02] transition-colors" onClick={onToggle}>
-                <div className="flex items-center gap-3 overflow-hidden">
-                    <span className={`method-badge method-${endpoint.method} text-[10px] font-bold px-2 py-1 rounded uppercase tracking-wide`}>{endpoint.method}</span>
-                    <div className="flex items-center gap-2">
-                        <code className="text-sm font-semibold truncate text-gray-800 dark:text-gray-200">{endpoint.path}</code>
-                        {endpoint.noAuth && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-green-500" title="无认证"></span>
-                        )}
-                        {!endpoint.noAuth && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" title="需认证"></span>
-                        )}
-                    </div>
+        <div id={endpoint.id} className="card overflow-hidden">
+            <button
+                type="button"
+                onClick={onToggle}
+                className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors duration-100 hover:bg-muted"
+            >
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <span className={methodBadge(endpoint.method)}>{endpoint.method}</span>
+                    <code className="min-w-0 flex-1 truncate font-mono text-[13px] font-medium text-ink">{endpoint.path}</code>
+                    <span className={`badge hidden sm:inline-flex ${endpoint.noAuth ? 'badge-success' : 'badge-warning'}`}>
+                        {endpoint.noAuth ? '免登录' : '需登录'}
+                    </span>
                 </div>
-                <ChevronDown size={16} className={`text-gray-400 transition-transform ${isOpen ? '' : '-rotate-90'}`} />
-            </div>
+                <ChevronDown size={16} className={`flex-shrink-0 text-ink-3 transition-transform duration-150 ${isOpen ? '' : '-rotate-90'}`} />
+            </button>
 
             {isOpen && (
-                <div className="px-5 pb-5 border-t border-gray-100 dark:border-gray-800 pt-4">
-                    <p className="text-sm text-gray-600 dark:text-gray-400 mb-4 leading-relaxed">{endpoint.description}</p>
+                <div className="border-t border-line px-4 pb-5 pt-4 md:px-5">
+                    <p className="mb-4 text-[13px] leading-relaxed text-ink-2">{endpoint.description}</p>
 
                     {!endpoint.noAuth && (
-                        <div className="text-xs p-2.5 mb-4 bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-400 rounded border border-amber-100 dark:border-amber-900/30 flex items-center gap-2">
-                            <span>🔒</span> 此接口需要 WebUI 认证 Token
+                        <div className="mb-4 flex items-center gap-2 rounded-control border border-warning/20 bg-warning-soft px-3 py-2 text-[12px] text-warning">
+                            <Lock size={13} className="flex-shrink-0" />
+                            需咔咔珂控制台登录；在插件后台内为同源请求，自动携带登录 Cookie
                         </div>
                     )}
 
                     {endpoint.params && endpoint.params.length > 0 && (
                         <>
-                            <div className="text-xs font-bold text-gray-900 dark:text-gray-100 mb-2 uppercase tracking-wide">
-                                {endpoint.method === 'GET' ? 'Query Parameters' : 'Request Body (JSON)'}
+                            <div className="mb-2 text-[12px] font-semibold text-ink">
+                                {endpoint.method === 'GET' ? 'Query 参数' : '请求体 (JSON)'}
                             </div>
-                            <div className="overflow-x-auto border border-gray-200 dark:border-gray-800 rounded-lg">
-                                <table className="w-full text-sm border-collapse">
+                            <div className="overflow-x-auto rounded-control border border-line">
+                                <table className="w-full border-collapse text-[13px]">
                                     <thead>
-                                        <tr className="bg-gray-50 dark:bg-black/20 border-b border-gray-200 dark:border-gray-800">
-                                            <th className="text-left py-2 px-3 text-gray-500 font-semibold text-xs uppercase tracking-wider">参数名</th>
-                                            <th className="text-left py-2 px-3 text-gray-500 font-semibold text-xs uppercase tracking-wider">类型</th>
-                                            <th className="text-left py-2 px-3 text-gray-500 font-semibold text-xs uppercase tracking-wider">必填</th>
-                                            <th className="text-left py-2 px-3 text-gray-500 font-semibold text-xs uppercase tracking-wider">说明</th>
+                                        <tr className="border-b border-line bg-muted">
+                                            <th className="px-3 py-2 text-left text-[12px] font-medium text-ink-3">参数名</th>
+                                            <th className="px-3 py-2 text-left text-[12px] font-medium text-ink-3">类型</th>
+                                            <th className="px-3 py-2 text-left text-[12px] font-medium text-ink-3">必填</th>
+                                            <th className="px-3 py-2 text-left text-[12px] font-medium text-ink-3">说明</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         {endpoint.params.map((param) => (
-                                            <tr key={param.name} className="border-b border-gray-100 dark:border-gray-800 last:border-0">
-                                                <td className="py-2.5 px-3 text-gray-700 dark:text-gray-300 font-mono text-xs">{param.name}</td>
-                                                <td className="py-2.5 px-3">
-                                                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
-                                                        {param.type}
-                                                    </span>
+                                            <tr key={param.name} className="border-b border-line last:border-0">
+                                                <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[12px] text-ink">{param.name}</td>
+                                                <td className="px-3 py-2.5">
+                                                    <span className="badge badge-neutral font-mono">{param.type}</span>
                                                 </td>
-                                                <td className="py-2.5 px-3">
+                                                <td className="whitespace-nowrap px-3 py-2.5">
                                                     {param.required ? (
-                                                        <span className="text-red-500 text-[10px] font-bold">YES</span>
+                                                        <span className="text-[12px] font-medium text-danger">必填</span>
                                                     ) : (
-                                                        <span className="text-gray-400 text-[10px]">NO</span>
+                                                        <span className="text-[12px] text-ink-3">可选</span>
                                                     )}
                                                 </td>
-                                                <td className="py-2.5 px-3 text-gray-600 dark:text-gray-400 text-xs">{param.desc}</td>
+                                                <td className="px-3 py-2.5 text-[12px] leading-relaxed text-ink-2">{param.desc}</td>
                                             </tr>
                                         ))}
                                     </tbody>
@@ -202,8 +289,8 @@ function ApiCard({ endpoint, isOpen, onToggle }: { endpoint: ApiEndpoint; isOpen
 
                     {endpoint.response && (
                         <>
-                            <div className="text-xs font-bold text-gray-900 dark:text-gray-100 mt-5 mb-2 uppercase tracking-wide">Response JSON</div>
-                            <pre className="text-xs bg-gray-50 dark:bg-black border border-gray-200 dark:border-gray-800 rounded-lg p-3 overflow-x-auto text-gray-700 dark:text-gray-300 font-mono">{endpoint.response}</pre>
+                            <div className="mb-2 mt-5 text-[12px] font-semibold text-ink">响应示例</div>
+                            <pre className="code-block whitespace-pre">{endpoint.response}</pre>
                         </>
                     )}
                 </div>
@@ -228,18 +315,21 @@ export default function ApiPage() {
     }
 
     return (
-        <div className="flex flex-col lg:flex-row gap-8 items-start max-w-7xl mx-auto">
-            {/* Left TOC */}
-            <div className="hidden lg:block w-56 flex-shrink-0 sticky top-28">
-                <div className="bg-white dark:bg-[#1a1b1d] rounded-lg border border-gray-200 dark:border-gray-800 p-1">
-                    <div className="text-[10px] font-bold text-gray-400 uppercase px-3 py-2 tracking-wider">Start</div>
-                    <a onClick={() => document.getElementById('api-quickstart')?.scrollIntoView({ behavior: 'smooth' })} className="block px-3 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800 rounded cursor-pointer">
+        <div className="flex flex-col items-start gap-8 lg:flex-row">
+            {/* TOC */}
+            <aside className="sticky top-20 hidden w-48 flex-shrink-0 lg:block">
+                <nav className="card p-2">
+                    <div className="px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-ink-3">开始</div>
+                    <a
+                        onClick={() => document.getElementById('api-quickstart')?.scrollIntoView({ behavior: 'smooth' })}
+                        className="block cursor-pointer rounded-control px-3 py-1.5 text-[13px] text-ink-2 transition-colors duration-100 hover:bg-muted hover:text-ink"
+                    >
                         调用说明
                     </a>
 
                     {apiEndpoints.map((section) => (
-                        <div key={section.section} className="mt-2">
-                            <div className="text-[10px] font-bold text-gray-400 uppercase px-3 py-2 tracking-wider">{section.section}</div>
+                        <div key={section.section} className="mt-3">
+                            <div className="px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-ink-3">{section.section}</div>
                             {section.items.map((item) => (
                                 <a
                                     key={item.id}
@@ -247,57 +337,68 @@ export default function ApiPage() {
                                         setOpenCards((prev) => new Set([...prev, item.id]))
                                         setTimeout(() => document.getElementById(item.id)?.scrollIntoView({ behavior: 'smooth' }), 100)
                                     }}
-                                    className="block px-3 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800 rounded cursor-pointer truncate font-mono text-xs"
+                                    className="block cursor-pointer truncate rounded-control px-3 py-1.5 font-mono text-[12px] text-ink-2 transition-colors duration-100 hover:bg-muted hover:text-ink"
                                 >
                                     {item.path}
                                 </a>
                             ))}
                         </div>
                     ))}
-                </div>
-            </div>
+                </nav>
+            </aside>
 
-            {/* Right Content */}
-            <div className="flex-1 w-full min-w-0 space-y-12 pb-24">
+            {/* Content */}
+            <div className="w-full min-w-0 flex-1 space-y-10">
                 {/* Quick Start */}
                 <section id="api-quickstart">
-                    <h3 className="flex items-center gap-2 text-lg font-bold mb-6 text-gray-900 dark:text-gray-100">
-                        <Zap size={20} className="text-gray-900 dark:text-gray-100" />
-                        快速开始
+                    <h3 className="mb-4 flex items-center gap-2 text-[16px] font-semibold text-ink">
+                        <Zap size={18} className="text-primary" />
+                        调用说明
                     </h3>
 
-                    <div className="bg-white dark:bg-[#1a1b1d] rounded-lg border border-gray-200 dark:border-gray-800 p-6 mb-6">
-                        <h4 className="font-bold text-base mb-3 text-gray-900 dark:text-white">API 路径说明</h4>
+                    <div className="card card-pad mb-6">
+                        <h4 className="mb-4 text-[14px] font-semibold text-ink">咔咔珂扩展插件路径与鉴权</h4>
 
-                        <div className="mb-4">
-                            <div className="flex items-center gap-2 mb-2">
-                                <span className="px-1.5 py-0.5 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 text-[10px] font-bold rounded uppercase">Recommended</span>
-                                <span className="text-sm font-medium text-gray-600 dark:text-gray-400">无认证 API（供其他插件调用）</span>
+                        <div className="space-y-4">
+                            <div>
+                                <div className="mb-2 flex flex-wrap items-center gap-2">
+                                    <span className="badge badge-success">免登录</span>
+                                    <span className="text-[13px] font-medium text-ink-2">渲染 / 状态查询，供其它插件与外部程序调用</span>
+                                </div>
+                                <div className="code-block">
+                                    <span className="text-ink-3">{'{host}'}</span>
+                                    <span className="text-success">/plugin/kz-plugin-puppeteer/api</span>
+                                    <span className="text-warning">{'/{endpoint}'}</span>
+                                </div>
+                                <p className="hint">
+                                    不带账号段（扩展插件无账号层）；公网可达，咔咔珂宿主会做限流，请勿把控制台端口直接暴露到公网，也不建议用 file:// 渲染敏感本地文件。
+                                </p>
                             </div>
-                            <div className="bg-gray-50 dark:bg-black border border-gray-200 dark:border-gray-800 text-gray-800 dark:text-gray-200 rounded-md p-3 font-mono text-sm overflow-x-auto">
-                                <span className="text-gray-400">{'{host}'}</span>
-                                <span className="text-green-600 dark:text-green-500">/plugin/napcat-plugin-puppeteer/api</span>
-                                <span className="text-amber-600 dark:text-amber-500">{'/{endpoint}'}</span>
-                            </div>
-                        </div>
 
-                        <div>
-                            <div className="flex items-center gap-2 mb-2">
-                                <span className="px-1.5 py-0.5 bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-[10px] font-bold rounded uppercase">WebUI</span>
-                                <span className="text-sm font-medium text-gray-600 dark:text-gray-400">需认证 API（WebUI 管理）</span>
-                            </div>
-                            <div className="bg-gray-50 dark:bg-black border border-gray-200 dark:border-gray-800 text-gray-800 dark:text-gray-200 rounded-md p-3 font-mono text-sm overflow-x-auto">
-                                <span className="text-gray-400">{'{host}'}</span>
-                                <span className="text-blue-600 dark:text-blue-500">/api/Plugin/ext/napcat-plugin-puppeteer</span>
-                                <span className="text-amber-600 dark:text-amber-500">{'/{endpoint}'}</span>
+                            <div>
+                                <div className="mb-2 flex flex-wrap items-center gap-2">
+                                    <span className="badge badge-warning">需登录</span>
+                                    <span className="text-[13px] font-medium text-ink-2">配置 / 环境 / 浏览器控制与安装，插件后台使用</span>
+                                </div>
+                                <div className="code-block">
+                                    <span className="text-ink-3">{'{host}'}</span>
+                                    <span className="text-info">/api/Plugin/ext/kz-plugin-puppeteer</span>
+                                    <span className="text-warning">{'/{endpoint}'}</span>
+                                </div>
+                                <p className="hint">
+                                    鉴权沿用咔咔珂控制台登录 Cookie（同源请求自动携带），不是独立的 WebUI Token；未登录返回 401。
+                                </p>
                             </div>
                         </div>
                     </div>
 
-                    <div className="bg-white dark:bg-[#1a1b1d] rounded-lg border border-gray-200 dark:border-gray-800 p-6">
-                        <h4 className="font-bold text-base mb-4 text-gray-900 dark:text-white">调用示例</h4>
-                        <pre className="text-xs overflow-x-auto font-mono text-gray-600 dark:text-gray-400">{`// 在其他插件中调用（无需认证）
-const response = await fetch('http://localhost:6099/plugin/napcat-plugin-puppeteer/api/render', {
+                    <div className="card card-pad">
+                        <h4 className="mb-3 flex items-center gap-2 text-[14px] font-semibold text-ink">
+                            <Globe size={15} className="text-ink-3" />
+                            调用示例
+                        </h4>
+                        <pre className="code-block whitespace-pre">{`// 其他插件 / 外部程序调用（无需登录，注意服务仅部署在可信网络）
+const response = await fetch('http://127.0.0.1:8787/plugin/kz-plugin-puppeteer/api/render', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -307,19 +408,19 @@ const response = await fetch('http://localhost:6099/plugin/napcat-plugin-puppete
     })
 });
 const result = await response.json();
-// result.data 为 Base64 编码的图片数据`}</pre>
+// result.data 为 Base64 编码的图片数据，result.time 为耗时(ms)`}</pre>
                     </div>
                 </section>
 
                 {/* API Sections */}
                 {apiEndpoints.map((section) => (
                     <section key={section.section}>
-                        <h3 className="flex items-center gap-2 text-lg font-bold mb-6 text-gray-900 dark:text-gray-100">
-                            <span className="text-gray-900 dark:text-gray-100">{section.icon}</span>
+                        <h3 className="mb-4 flex items-center gap-2 text-[16px] font-semibold text-ink">
+                            {section.icon}
                             {section.section}
                         </h3>
 
-                        <div className="space-y-4">
+                        <div className="space-y-3">
                             {section.items.map((endpoint) => (
                                 <ApiCard
                                     key={endpoint.id}

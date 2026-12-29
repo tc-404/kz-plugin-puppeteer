@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Play, RotateCcw, Square, Shield, CheckCircle, XCircle, Globe, Laptop, Lock } from 'lucide-react'
+import { Play, RotateCcw, Square, CheckCircle, XCircle, Globe, Laptop, Lock } from 'lucide-react'
 import type { PluginStatus } from '../types'
 import { authFetch } from '../utils/api'
 import { showToast } from '../hooks/useToast'
@@ -73,130 +73,121 @@ export default function StatusPage({ status, onRefresh }: StatusPageProps) {
         }
     }
 
-    return (
-        <div>
-            {/* Stats Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-                <div className="glass-card p-6 border-l-4 border-l-primary/60">
-                    <div className="text-gray-500 text-sm mb-2 font-medium">总渲染次数</div>
-                    <div className="text-3xl font-bold text-gray-800 dark:text-gray-100">{browser?.totalRenders || 0}</div>
-                </div>
-                <div className="glass-card p-6 border-l-4 border-l-red-500/60">
-                    <div className="text-gray-500 text-sm mb-2 font-medium">失败次数</div>
-                    <div className="text-3xl font-bold text-gray-800 dark:text-gray-100">{browser?.failedRenders || 0}</div>
-                </div>
-                <div className="glass-card p-6 border-l-4 border-l-blue-500/60">
-                    <div className="text-gray-500 text-sm mb-2 font-medium">当前页面数</div>
-                    <div className="text-3xl font-bold text-gray-800 dark:text-gray-100">{browser?.pageCount || 0}</div>
-                </div>
-                <div className="glass-card p-6 border-l-4 border-l-green-500/60">
-                    <div className="text-gray-500 text-sm mb-2 font-medium">运行时长</div>
-                    <div className="text-xl font-bold text-gray-800 dark:text-gray-100 truncate pt-2">{displayUptime}</div>
-                </div>
-            </div>
+    const stats: { label: string; value: string; small?: boolean }[] = [
+        { label: '总渲染次数', value: String(browser?.totalRenders || 0) },
+        { label: '失败次数', value: String(browser?.failedRenders || 0) },
+        { label: '当前页面数', value: String(browser?.pageCount || 0) },
+        { label: '运行时长', value: displayUptime, small: true },
+    ]
 
-            {/* Browser Control */}
-            <div className="glass-card p-6 mb-8">
-                <h3 className="font-bold text-lg mb-4 text-gray-800 dark:text-gray-100">浏览器控制</h3>
-                <div className="flex flex-col md:flex-row items-center justify-between gap-6">
-                    <div className="flex items-center gap-4">
-                        <div className="w-12 h-12 bg-gray-100 dark:bg-gray-800 rounded-lg flex items-center justify-center text-primary/80">
-                            <Shield size={24} />
-                        </div>
-                        <div>
-                            <div className="font-medium text-gray-900 dark:text-gray-100">实例管理</div>
-                            <div className="text-sm text-gray-500">控制 Puppeteer 浏览器生命周期</div>
+    const address = browser?.mode === 'remote'
+        ? browser?.browserWSEndpoint || '-'
+        : (browser?.cdpUrl || browser?.executablePath || '-')
+
+    return (
+        <div className="space-y-6">
+            {/* Stats */}
+            <section className="grid grid-cols-2 gap-3 md:gap-6 lg:grid-cols-4">
+                {stats.map((item) => (
+                    <div key={item.label} className="card p-4 md:p-6">
+                        <div className="text-[12px] font-medium text-ink-3">{item.label}</div>
+                        <div
+                            className={`tabular mt-2 break-words text-right font-semibold leading-tight text-ink ${
+                                item.small ? 'text-[16px] md:text-[20px]' : 'text-[24px] md:text-[28px]'
+                            }`}
+                        >
+                            {item.value}
                         </div>
                     </div>
+                ))}
+            </section>
 
-                    <div className="flex flex-wrap gap-3">
-                        <button
-                            onClick={() => browserAction('start', '启动')}
-                            className="btn bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 shadow-sm"
-                        >
-                            <Play size={18} className="text-green-500" />
+            {/* Browser Control */}
+            <section className="card card-pad">
+                <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                    <div>
+                        <h3 className="text-[15px] font-semibold text-ink">浏览器控制</h3>
+                        <p className="mt-1 text-[13px] text-ink-2">启动、重启或停止 Puppeteer 浏览器实例</p>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                        <button onClick={() => browserAction('start', '启动')} className="btn btn-secondary">
+                            <Play size={15} className="text-success" />
                             启动
                         </button>
-                        <button
-                            onClick={() => browserAction('restart', '重启')}
-                            className="btn bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 shadow-sm"
-                        >
-                            <RotateCcw size={18} className="text-amber-500" />
+                        <button onClick={() => browserAction('restart', '重启')} className="btn btn-secondary">
+                            <RotateCcw size={15} className="text-warning" />
                             重启
                         </button>
-                        <button
-                            onClick={() => browserAction('stop', '停止')}
-                            className="btn bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 shadow-sm"
-                        >
-                            <Square size={18} className="text-red-500" />
+                        <button onClick={() => browserAction('stop', '停止')} className="btn btn-soft-danger">
+                            <Square size={14} />
                             停止
                         </button>
                     </div>
                 </div>
-            </div>
+            </section>
 
             {/* System Info */}
-            <div className="glass-card p-6">
-                <h3 className="font-bold text-lg mb-4 text-gray-800 dark:text-gray-100">系统信息</h3>
-                <div className="grid md:grid-cols-2 gap-4 text-sm">
-                    <div className="flex justify-between p-3 bg-gray-50 dark:bg-[#1a1b1d] rounded-lg border border-gray-100 dark:border-gray-800">
-                        <span className="text-gray-500">连接状态</span>
-                        <span className={`font-medium flex items-center gap-1 ${browser?.connected ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
+            <section className="card card-pad">
+                <div className="mb-4">
+                    <h3 className="text-[15px] font-semibold text-ink">系统信息</h3>
+                    <p className="mt-1 text-[13px] text-ink-2">当前实例连接状态与运行参数</p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    <div className="kv-item">
+                        <span className="kv-label">连接状态</span>
+                        <span className={`kv-value inline-flex items-center gap-1.5 ${browser?.connected ? 'text-success' : 'text-danger'}`}>
                             {browser?.connected ? <CheckCircle size={14} /> : <XCircle size={14} />}
                             {browser?.connected ? '已连接' : '未连接'}
                         </span>
                     </div>
-                    <div className="flex justify-between p-3 bg-gray-50 dark:bg-[#1a1b1d] rounded-lg border border-gray-100 dark:border-gray-800">
-                        <span className="text-gray-500">连接模式</span>
-                        <span className={`font-medium flex items-center gap-1 ${browser?.mode === 'remote' ? 'text-blue-500' : 'text-gray-500'}`}>
-                            {browser?.mode === 'remote' ? <Globe size={14} /> : <Laptop size={14} />}
+                    <div className="kv-item">
+                        <span className="kv-label">连接模式</span>
+                        <span className="kv-value inline-flex items-center gap-1.5">
+                            {browser?.mode === 'remote' ? <Globe size={14} className="text-info" /> : <Laptop size={14} className="text-ink-2" />}
                             {browser?.mode === 'remote' ? '远程连接' : '本地启动'}
                         </span>
                     </div>
-
-                    <div className="flex justify-between p-3 bg-gray-50 dark:bg-[#1a1b1d] rounded-lg border border-gray-100 dark:border-gray-800">
-                        <span className="text-gray-500">浏览器版本</span>
-                        <span className="font-medium text-gray-800 dark:text-gray-200">{browser?.version || '-'}</span>
-                    </div>
-                    <div className="flex justify-between p-3 bg-gray-50 dark:bg-[#1a1b1d] rounded-lg border border-gray-100 dark:border-gray-800">
-                        <span className="text-gray-500 flex-shrink-0 mr-4">浏览器地址</span>
-                        <span
-                            className="font-medium truncate font-mono text-xs text-gray-800 dark:text-gray-200"
-                            title={browser?.mode === 'remote' ? browser?.browserWSEndpoint : browser?.executablePath}
-                        >
-                            {browser?.mode === 'remote' ? browser?.browserWSEndpoint : browser?.executablePath || '-'}
+                    <div className="kv-item">
+                        <span className="kv-label">浏览器来源</span>
+                        <span className="kv-value truncate" title={browser?.providerLabel || browser?.provider}>
+                            {browser?.providerLabel || browser?.provider || '—'}
                         </span>
                     </div>
-
-                    {/* Proxy Info - Always show */}
-                    <div className="flex justify-between p-3 bg-gray-50 dark:bg-[#1a1b1d] rounded-lg border border-gray-100 dark:border-gray-800">
-                        <span className="text-gray-500 flex items-center gap-1">
-                            <Lock size={12} />
+                    <div className="kv-item">
+                        <span className="kv-label">浏览器版本</span>
+                        <span className="kv-value truncate" title={browser?.version}>{browser?.version || '-'}</span>
+                    </div>
+                    <div className="kv-item md:col-span-2">
+                        <span className="kv-label">浏览器地址</span>
+                        <span className="kv-value truncate font-mono text-[12px]" title={address}>{address}</span>
+                    </div>
+                    <div className="kv-item">
+                        <span className="kv-label">
+                            <Lock size={13} />
                             代理服务器
                         </span>
                         <span
-                            className={`font-medium truncate font-mono text-xs ${browser?.proxy?.server ? 'text-gray-800 dark:text-gray-200' : 'text-gray-400'}`}
+                            className={`kv-value truncate font-mono text-[12px] ${browser?.proxy?.server ? '' : 'font-normal text-ink-3'}`}
                             title={browser?.proxy?.server}
                         >
                             {browser?.proxy?.server || '未配置'}
                         </span>
                     </div>
                     {browser?.proxy?.server && (
-                        <div className="flex justify-between p-3 bg-gray-50 dark:bg-[#1a1b1d] rounded-lg border border-gray-100 dark:border-gray-800">
-                            <span className="text-gray-500 flex items-center gap-1">
-                                <Globe size={12} />
+                        <div className="kv-item">
+                            <span className="kv-label">
+                                <Globe size={13} />
                                 Bypass 列表
                             </span>
-                            <span
-                                className="font-medium truncate font-mono text-xs text-gray-800 dark:text-gray-200"
-                                title={browser?.proxy?.bypassList}
-                            >
+                            <span className="kv-value truncate font-mono text-[12px]" title={browser?.proxy?.bypassList}>
                                 {browser?.proxy?.bypassList || '-'}
                             </span>
                         </div>
                     )}
                 </div>
-            </div>
+            </section>
         </div>
     )
 }

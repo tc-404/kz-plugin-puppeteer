@@ -3,6 +3,77 @@
  * 定义截图渲染相关的所有接口和类型
  */
 
+// ==================== 浏览器标识 ====================
+
+/** 咔咔珂渲染工具托管的三种浏览器 */
+export type BrowserId = 'chrome' | 'edge' | 'chromium';
+
+/** 插件配置里的浏览器选择：auto 表示按咔咔珂托管 → 系统的顺序自动探测 */
+export type BrowserIdChoice = 'auto' | BrowserId;
+
+// ==================== 插件上下文（咔咔珂扩展插件） ====================
+
+/** 咔咔珂扩展插件可用的最小上下文形状（kz-plugin-*） */
+export interface PluginLogger {
+    log(...args: unknown[]): void;
+    debug(...args: unknown[]): void;
+    info(...args: unknown[]): void;
+    warn(...args: unknown[]): void;
+    error(...args: unknown[]): void;
+    logDebug?: (...args: unknown[]) => void;
+    logWarn?: (...args: unknown[]) => void;
+    logError?: (...args: unknown[]) => void;
+}
+
+export interface PluginRouterLike {
+    static?(urlPath: string, localPath: string): void;
+    get?(path: string, handler: (req: any, res: any, next?: any) => unknown): void;
+    post?(path: string, handler: (req: any, res: any, next?: any) => unknown): void;
+    put?(path: string, handler: (req: any, res: any, next?: any) => unknown): void;
+    delete?(path: string, handler: (req: any, res: any, next?: any) => unknown): void;
+    getNoAuth?(path: string, handler: (req: any, res: any, next?: any) => unknown): void;
+    postNoAuth?(path: string, handler: (req: any, res: any, next?: any) => unknown): void;
+    putNoAuth?(path: string, handler: (req: any, res: any, next?: any) => unknown): void;
+    deleteNoAuth?(path: string, handler: (req: any, res: any, next?: any) => unknown): void;
+    page?(page: any): void;
+    pages?(pages: any[]): void;
+}
+
+export interface NapCatConfigLike {
+    combine(...items: any[]): any[];
+    boolean(key: string, label: string, defaultValue?: boolean, description?: string, reactive?: boolean): any;
+    number(key: string, label: string, defaultValue?: number, description?: string, reactive?: boolean): any;
+    text(key: string, label: string, defaultValue?: string, description?: string, reactive?: boolean): any;
+    select(key: string, label: string, options: { label: string; value: string | number }[], defaultValue?: string | number, description?: string, reactive?: boolean): any;
+    multiSelect(key: string, label: string, options: { label: string; value: string | number }[], defaultValue?: (string | number)[], description?: string, reactive?: boolean): any;
+    html(content: string): any;
+    plainText(content: string): any;
+}
+
+export interface PluginContext {
+    pluginName: string;
+    pluginPath: string;
+    dataPath: string;
+    configPath: string;
+    adapterName?: string;
+    logger: PluginLogger;
+    router: PluginRouterLike;
+    NapCatConfig: NapCatConfigLike;
+    frameworkEnv?: {
+        frameworkId?: string;
+        frameworkVersion?: string;
+        projectRoot?: string;
+        adminHost?: string;
+        adminPort?: number;
+        adminAuthRequired?: boolean;
+        ob11Mode?: string;
+        [key: string]: unknown;
+    };
+    /** 咔咔珂 0.6.6+ 接口代理；扩展插件当前版本不注入，未来版本可用时用于调用 browser_* 框架动作 */
+    kakake_api?: (...args: any[]) => Promise<any>;
+    [key: string]: unknown;
+}
+
 // ==================== 截图编码类型 ====================
 
 /**
@@ -217,9 +288,16 @@ export interface BrowserStatusProxy {
  * 浏览器启动配置
  */
 export interface BrowserConfig {
+    /**
+     * 浏览器选择：
+     * - auto：按「咔咔珂托管浏览器 → 系统浏览器」顺序自动选择
+     * - chrome / edge / chromium：只使用对应浏览器（优先咔咔珂托管，其次系统安装）
+     */
+    browserId?: BrowserIdChoice;
+
     /** 
      * 浏览器可执行文件路径
-     * 留空则尝试自动检测系统浏览器
+     * 留空则按浏览器选择策略自动检测（咔咔珂托管浏览器 → 系统浏览器）
      * 注意：如果设置了 browserWSEndpoint，此项将被忽略
      */
     executablePath?: string;
@@ -315,6 +393,16 @@ export interface BrowserStatus {
     executablePath?: string;
     /** 远程浏览器地址（远程模式） */
     browserWSEndpoint?: string;
+    /** 当前使用的浏览器提供方 */
+    provider?: 'remote' | 'android-webview' | 'custom' | 'kakake-managed' | 'system';
+    /** 提供方中文说明 */
+    providerLabel?: string;
+    /** 当前连接到的 CDP 调试地址（托管浏览器 / WebView） */
+    cdpUrl?: string;
+    /** 当前浏览器 ID（托管 / 系统浏览器） */
+    browserId?: string;
+    /** 浏览器进程是否由本插件拉起（false 表示连接已有实例） */
+    owned?: boolean;
     /** 代理服务器配置（不含敏感信息） */
     proxy?: BrowserStatusProxy;
     /** 启动时间 */
@@ -323,6 +411,56 @@ export interface BrowserStatus {
     totalRenders: number;
     /** 失败次数 */
     failedRenders: number;
+}
+
+// ==================== 浏览器环境（咔咔珂渲染工具） ====================
+
+/** 咔咔珂托管浏览器的运行配置（来自 data/browsers.json） */
+export interface KakakeBrowserSetting {
+    mode: 'always' | 'plugin' | 'idle';
+    port: number;
+    idleGraceSec: number;
+    idleActiveSec: number;
+    headless: boolean;
+    extraArgs: string;
+}
+
+export interface KakakeBrowserInfo {
+    id: BrowserId;
+    label: string;
+    installed: boolean;
+    executablePath?: string;
+    setting: KakakeBrowserSetting;
+}
+
+export interface InstalledBrowser {
+    type: 'chrome' | 'chromium' | 'edge' | 'brave' | 'other';
+    executablePath: string;
+    source: string;
+    channel: string;
+    version?: string;
+    managed?: boolean;
+    managedId?: BrowserId;
+}
+
+export interface BrowserEnvironment {
+    platform: string;
+    arch: string;
+    isAndroid: boolean;
+    dataDir: string;
+    browsersDir: string;
+    /** 是否检测到咔咔珂接口代理（可调用 browser_acquire 等框架动作） */
+    kakakeApiAvailable: boolean;
+    /** 咔咔珂「渲染工具」托管的浏览器 */
+    kakakeBrowsers: KakakeBrowserInfo[];
+    /** 系统安装的浏览器 */
+    systemBrowsers: InstalledBrowser[];
+    /** 咔咔珂托管浏览器的运行配置 */
+    settings: Record<BrowserId, KakakeBrowserSetting>;
+    /** 当前实际连接的浏览器状态快照 */
+    active: BrowserStatus;
+    /** 咔咔珂控制台「渲染工具」页面地址 */
+    renderToolsPath: string;
 }
 
 // ==================== API 响应 ====================

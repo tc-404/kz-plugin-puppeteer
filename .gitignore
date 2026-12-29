@@ -143,3 +143,7 @@ dist
 /.example
 
 .idea
+
+# 构建打包产物
+*.zip
+.tmp-smoke/

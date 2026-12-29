@@ -4,81 +4,105 @@ import {
     Zap,
     FileText,
     Settings,
-    Github
+    Github,
+    Sun,
+    X
 } from 'lucide-react'
 
 interface SidebarProps {
     currentPage: PageId
     onPageChange: (page: PageId) => void
+    mobileOpen: boolean
+    onClose: () => void
 }
 
 const menuItems: { id: PageId; label: string; icon: React.ReactNode }[] = [
-    { id: 'status', label: '仪表盘', icon: <LayoutGrid size={20} /> },
-    { id: 'test', label: '截图调试', icon: <Zap size={20} /> },
-    { id: 'settings', label: '系统设置', icon: <Settings size={20} /> },
-    { id: 'api', label: '接口文档', icon: <FileText size={20} /> },
+    { id: 'status', label: '仪表盘', icon: <LayoutGrid size={18} /> },
+    { id: 'test', label: '截图调试', icon: <Zap size={18} /> },
+    { id: 'settings', label: '系统设置', icon: <Settings size={18} /> },
+    { id: 'api', label: '接口文档', icon: <FileText size={18} /> },
 ]
 
-export default function Sidebar({ currentPage, onPageChange }: SidebarProps) {
+export default function Sidebar({ currentPage, onPageChange, mobileOpen, onClose }: SidebarProps) {
     return (
-        <aside className="w-64 flex-shrink-0 bg-white dark:bg-[#1a1b1d] border-r border-gray-200 dark:border-gray-800 flex flex-col z-10">
-            {/* Logo */}
-            <div className="p-6 flex items-center gap-3 mb-2">
-                <div className="w-8 h-8 flex items-center justify-center bg-gray-900 dark:bg-white rounded-lg text-white dark:text-black">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                        <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
-                        <polyline points="2 17 12 22 22 17"></polyline>
-                        <polyline points="2 12 12 17 22 12"></polyline>
-                    </svg>
+        <aside
+            className={`
+                fixed inset-y-0 left-0 z-50 flex w-60 flex-shrink-0 flex-col border-r border-line bg-surface
+                transition-transform duration-150 ease-out
+                md:static md:z-10 md:translate-x-0
+                ${mobileOpen ? 'translate-x-0 shadow-pop' : '-translate-x-full'}
+            `}
+        >
+            {/* Brand */}
+            <div className="flex h-14 items-center justify-between gap-2 border-b border-line px-4">
+                <div className="flex items-center gap-2.5">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-control bg-ink text-surface">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                            <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+                            <polyline points="2 17 12 22 22 17"></polyline>
+                            <polyline points="2 12 12 17 22 12"></polyline>
+                        </svg>
+                    </div>
+                    <div className="leading-tight">
+                        <h1 className="text-[15px] font-semibold text-ink">Puppeteer</h1>
+                        <p className="mt-0.5 text-[11px] font-medium uppercase tracking-wider text-ink-3">Render Service</p>
+                    </div>
                 </div>
-                <div>
-                    <h1 className="font-bold text-base leading-tight tracking-tight text-gray-900 dark:text-white">Puppeteer</h1>
-                    <p className="text-[10px] text-gray-500 font-medium uppercase tracking-wider">Service</p>
-                </div>
+                <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="关闭菜单"
+                    className="flex h-8 w-8 items-center justify-center rounded-control text-ink-2 hover:bg-muted md:hidden"
+                >
+                    <X size={18} />
+                </button>
             </div>
 
             {/* Navigation */}
-            <nav className="flex-1 px-3 py-2 overflow-y-auto space-y-1">
+            <nav className="flex-1 space-y-1 overflow-y-auto px-2 py-4">
                 {menuItems.map((item) => (
-                    <div
+                    <button
                         key={item.id}
-                        className={`sidebar-item ${currentPage === item.id ? 'active' : ''}`}
-                        onClick={() => onPageChange(item.id)}
+                        type="button"
+                        className={`sidebar-item w-full text-left ${currentPage === item.id ? 'active' : ''}`}
+                        onClick={() => {
+                            onPageChange(item.id)
+                            onClose()
+                        }}
                     >
                         {item.icon}
                         <span>{item.label}</span>
-                    </div>
+                    </button>
                 ))}
             </nav>
 
             {/* Footer Links */}
-            <div className="px-3 pb-2">
+            <div className="space-y-1 px-2 pb-2">
                 <a
-                    href="https://github.com/AQiaoYo/napcat-plugin-puppeteer/issues"
+                    href="https://github.com/AQiaoYo/napcat-plugin-puppeteer"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="sidebar-item no-underline"
+                    className="sidebar-item h-9 no-underline"
                 >
-                    <Github size={20} />
-                    <span>反馈问题</span>
+                    <Github size={16} />
+                    <span>原作者</span>
+                </a>
+                <a
+                    href="https://github.com/tc-404/kz-plugin-puppeteer"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="sidebar-item h-9 no-underline"
+                >
+                    <Github size={16} />
+                    <span>修改者</span>
                 </a>
             </div>
 
-            {/* Theme Indicator */}
-            <div className="p-4 border-t border-gray-200 dark:border-gray-800">
-                <div className="flex items-center justify-center w-full p-2 rounded-lg text-gray-500 bg-gray-50 dark:bg-gray-800/50 cursor-default">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="opacity-70">
-                        <circle cx="12" cy="12" r="5"></circle>
-                        <line x1="12" y1="1" x2="12" y2="3"></line>
-                        <line x1="12" y1="21" x2="12" y2="23"></line>
-                        <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
-                        <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
-                        <line x1="1" y1="12" x2="3" y2="12"></line>
-                        <line x1="21" y1="12" x2="23" y2="12"></line>
-                        <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
-                        <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
-                    </svg>
-                    <span className="ml-2 text-xs">跟随系统主题</span>
+            {/* Theme hint：只读提示，不是按钮 */}
+            <div className="border-t border-line px-4 py-3">
+                <div className="flex items-center gap-2 text-[12px] text-ink-3">
+                    <Sun size={14} />
+                    <span>主题跟随系统</span>
                 </div>
             </div>
         </aside>

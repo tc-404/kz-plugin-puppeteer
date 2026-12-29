@@ -2,9 +2,60 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ───────────── Design tokens ─────────────
+   8pt 网格：间距只用 4 / 8 / 12 / 16 / 20 / 24 / 32
+   中性色 + 单一品牌主色；文字与背景对比度 ≥ 4.5:1
+   ──────────────────────────────────────── */
 :root {
-    --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
-    --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+    --c-bg: 244 245 247;
+    --c-surface: 255 255 255;
+    --c-muted: 248 249 251;
+    --c-border: 229 232 237;
+    --c-border-strong: 209 214 222;
+    --c-text: 20 23 28;
+    --c-text-2: 71 81 96;
+    --c-text-3: 102 112 128;
+    --c-primary: 194 37 92;
+    --c-primary-hover: 166 27 76;
+    --c-primary-soft: 252 232 240;
+    --c-primary-fg: 255 255 255;
+    --c-success: 20 122 58;
+    --c-success-soft: 232 246 237;
+    --c-warning: 180 83 9;
+    --c-warning-soft: 254 245 231;
+    --c-danger: 185 28 28;
+    --c-danger-soft: 254 236 236;
+    --c-info: 29 78 216;
+    --c-info-soft: 236 242 255;
+    --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04);
+    --shadow-pop: 0 8px 24px rgba(16, 24, 40, 0.12);
+    color-scheme: light;
+}
+
+.dark {
+    --c-bg: 15 17 20;
+    --c-surface: 23 25 29;
+    --c-muted: 30 33 38;
+    --c-border: 42 46 53;
+    --c-border-strong: 58 64 74;
+    --c-text: 243 244 246;
+    --c-text-2: 195 201 212;
+    --c-text-3: 148 156 170;
+    --c-primary: 244 114 166;
+    --c-primary-hover: 247 143 183;
+    --c-primary-soft: 58 22 38;
+    --c-primary-fg: 43 7 21;
+    --c-success: 74 222 128;
+    --c-success-soft: 20 46 32;
+    --c-warning: 251 191 36;
+    --c-warning-soft: 52 40 14;
+    --c-danger: 248 113 113;
+    --c-danger-soft: 56 24 24;
+    --c-info: 96 165 250;
+    --c-info-soft: 22 36 60;
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.24);
+    --shadow-pop: 0 12px 28px rgba(0, 0, 0, 0.45);
+    color-scheme: dark;
 }
 
 * {
@@ -16,51 +67,206 @@ body {
     height: 100%;
     margin: 0;
     overflow: hidden;
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+html {
+    /* 根字号保持 16px，保证 8pt 网格（Tailwind rem 单位）不被缩放 */
+    font-size: 16px;
+}
+
+body {
+    font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', system-ui, sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    letter-spacing: 0;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    @apply bg-[#f8f9fa] dark:bg-[#0c0c0e] text-gray-900 dark:text-gray-100;
+    @apply bg-canvas text-ink;
 }
 
 #root {
     height: 100%;
 }
 
-/* Clean Card Effect */
-.glass-card {
-    @apply bg-white dark:bg-[#1e1e20] rounded-xl border border-gray-100 dark:border-gray-800;
-    box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+h1,
+h2,
+h3,
+h4 {
+    line-height: 1.3;
+    letter-spacing: -0.01em;
 }
 
-.dark .glass-card {
-    box-shadow: none;
+@layer components {
+    /* Card：统一 12px 圆角、1px 描边、克制的单层阴影 */
+    .card {
+        @apply rounded-card border border-line bg-surface;
+        box-shadow: var(--shadow-card);
+    }
+
+    .card-pad {
+        @apply p-4 md:p-6;
+    }
+
+    /* 表单与按钮 */
+    .label {
+        @apply mb-1.5 block text-[12px] font-medium text-ink-2;
+    }
+
+    .hint {
+        @apply mt-1.5 text-[12px] leading-relaxed text-ink-3;
+    }
+
+    .input-field {
+        @apply w-full min-h-[40px] rounded-control border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink
+            placeholder:text-ink-3 transition-colors duration-100
+            focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15;
+    }
+
+    .btn {
+        @apply inline-flex h-9 cursor-pointer select-none items-center justify-center gap-2 rounded-control px-3.5
+            text-[13px] font-medium leading-none transition-colors duration-100
+            focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30
+            active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+    }
+
+    .btn-sm {
+        @apply h-8 gap-1.5 px-3 text-[12px];
+    }
+
+    .btn-lg {
+        @apply h-10 px-4 text-sm;
+    }
+
+    .btn-primary {
+        @apply bg-primary text-primary-fg hover:bg-primary-hover;
+    }
+
+    .btn-secondary {
+        @apply border border-line-strong bg-surface text-ink hover:bg-muted;
+    }
+
+    .btn-ghost {
+        @apply text-ink-2 hover:bg-muted hover:text-ink;
+    }
+
+    .btn-soft-primary {
+        @apply bg-primary-soft text-primary hover:bg-primary/15;
+    }
+
+    .btn-soft-danger {
+        @apply bg-danger-soft text-danger hover:bg-danger/15;
+    }
+
+    /* 状态与标签 */
+    .badge {
+        @apply inline-flex h-5 items-center gap-1 rounded-pill px-2 text-[11px] font-medium leading-none;
+    }
+
+    .badge-neutral {
+        @apply bg-muted text-ink-2;
+    }
+
+    .badge-primary {
+        @apply bg-primary-soft text-primary;
+    }
+
+    .badge-success {
+        @apply bg-success-soft text-success;
+    }
+
+    .badge-warning {
+        @apply bg-warning-soft text-warning;
+    }
+
+    .badge-danger {
+        @apply bg-danger-soft text-danger;
+    }
+
+    .badge-info {
+        @apply bg-info-soft text-info;
+    }
+
+    /* 侧边栏导航 */
+    .sidebar-item {
+        @apply flex h-10 cursor-pointer items-center gap-2.5 rounded-control px-3 text-[13.5px] font-medium text-ink-2
+            transition-colors duration-100 hover:bg-muted hover:text-ink;
+    }
+
+    .sidebar-item.active {
+        @apply bg-primary-soft font-semibold text-primary;
+    }
+
+    /* 键值信息行：标签左对齐、值右对齐 */
+    .kv-item {
+        @apply flex items-start justify-between gap-4 rounded-control border border-line bg-muted px-4 py-3 sm:items-center;
+    }
+
+    .kv-label {
+        @apply flex flex-shrink-0 items-center gap-1.5 text-[13px] text-ink-2;
+    }
+
+    .kv-value {
+        @apply min-w-0 text-right text-[13px] font-medium text-ink;
+    }
+
+    /* 开关 */
+    .toggle-switch {
+        @apply relative inline-flex cursor-pointer items-center;
+    }
+
+    .toggle-switch input {
+        @apply sr-only;
+    }
+
+    .toggle-switch .slider {
+        @apply relative h-6 w-10 rounded-pill bg-line-strong transition-colors duration-100;
+    }
+
+    .toggle-switch .slider::after {
+        content: '';
+        @apply absolute left-0.5 top-0.5 h-5 w-5 rounded-full border border-line bg-white transition-transform duration-100;
+    }
+
+    .toggle-switch input:checked + .slider {
+        @apply bg-primary;
+    }
+
+    .toggle-switch input:checked + .slider::after {
+        transform: translateX(16px);
+        @apply border-transparent;
+    }
+
+    .toggle-switch input:focus-visible + .slider {
+        @apply ring-2 ring-primary/30;
+    }
+
+    /* 方法徽标 */
+    .method-badge {
+        @apply inline-flex h-6 w-12 flex-shrink-0 items-center justify-center rounded text-[11px] font-semibold uppercase tracking-wide;
+    }
+
+    .method-GET {
+        @apply bg-success-soft text-success;
+    }
+
+    .method-POST {
+        @apply bg-info-soft text-info;
+    }
+
+    /* 代码块 */
+    .code-block {
+        @apply overflow-x-auto rounded-control border border-line bg-muted p-3.5 font-mono text-[12.5px] leading-relaxed text-ink;
+    }
+
+    .tabular {
+        font-variant-numeric: tabular-nums;
+    }
 }
 
-.glass-card:hover {
-    @apply border-gray-200 dark:border-gray-700;
-    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
-    transform: translateY(-1px);
-}
-
-/* Sidebar Item */
-.sidebar-item {
-    @apply flex items-center gap-3 px-3 py-2.5 rounded-lg text-gray-600 dark:text-gray-400 cursor-pointer mb-0.5 mx-2 text-sm font-medium;
-    transition: all 0.15s ease-in-out;
-}
-
-.sidebar-item:hover {
-    @apply bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-gray-200;
-}
-
-.sidebar-item.active {
-    @apply bg-primary/10 text-primary bg-opacity-10;
-}
-
-/* Custom Scrollbar */
+/* 细滚动条 */
 ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+    width: 8px;
+    height: 8px;
 }
 
 ::-webkit-scrollbar-track {
@@ -68,154 +274,57 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-    @apply bg-gray-200 dark:bg-gray-700 rounded-full;
+    @apply rounded-full bg-line-strong;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-    @apply bg-gray-300 dark:bg-gray-600;
+    @apply bg-ink-3;
 }
 
-.sidebar-item.active {
-    @apply bg-primary text-white;
-    box-shadow: 0 4px 12px rgba(251, 114, 153, 0.3);
+pre {
+    margin: 0;
 }
 
-/* Button Styles */
-.btn {
-    @apply inline-flex items-center justify-center px-4 py-2 rounded-lg font-medium cursor-pointer border-none gap-2;
-    transition: all 0.2s var(--ease-spring);
+code {
+    font-family: 'JetBrains Mono', 'SFMono-Regular', Consolas, Menlo, monospace;
 }
 
-.btn:active {
-    transform: scale(0.95);
-}
-
-.btn-primary {
-    @apply bg-primary text-white;
-}
-
-.btn-primary:hover {
-    @apply bg-[#e05a80];
-    box-shadow: 0 4px 12px rgba(251, 114, 153, 0.4);
-}
-
-.btn-danger {
-    @apply bg-red-500 text-white;
-}
-
-.btn-danger:hover {
-    @apply bg-red-600;
-    box-shadow: 0 4px 12px rgba(239, 68, 68, 0.4);
-}
-
-/* Input Field */
-.input-field {
-    @apply w-full px-3.5 py-2.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white;
-    transition: all 0.2s;
-}
-
-.input-field:focus {
-    @apply outline-none border-primary;
-    box-shadow: 0 0 0 3px rgba(251, 114, 153, 0.2);
-}
-
-/* Status Dot */
-.status-dot {
-    @apply w-2 h-2 rounded-full;
-}
-
-.status-dot.connected {
-    @apply bg-green-500;
-    box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.2);
-}
-
-.status-dot.disconnected {
-    @apply bg-red-500;
-    box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.2);
-}
-
-/* API Styles */
-.api-card {
-    @apply border border-gray-200 dark:border-gray-700 rounded-xl overflow-hidden bg-white dark:bg-[#202124] mb-4;
-    transition: all 0.2s;
-}
-
-.api-card:hover {
-    @apply border-primary;
-}
-
-.api-card.open {
-    box-shadow: 0 4px 20px -5px rgba(0, 0, 0, 0.1);
-}
-
-.method-badge {
-    @apply text-[10px] font-extrabold px-2 py-0.5 rounded uppercase tracking-wide min-w-[3.5rem] text-center;
-}
-
-.method-GET {
-    @apply bg-green-100 dark:bg-green-900/20 text-green-700 dark:text-green-400;
-}
-
-.method-POST {
-    @apply bg-blue-100 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400;
-}
-
-/* Custom Scrollbar */
-.custom-scrollbar::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-}
-
-.custom-scrollbar::-webkit-scrollbar-track {
-    background: transparent;
-}
-
-.custom-scrollbar::-webkit-scrollbar-thumb {
-    @apply bg-gray-400/50 rounded;
-}
-
-.custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    @apply bg-gray-400/80;
-}
-
-/* Toast Animations */
 @keyframes toastIn {
     from {
         opacity: 0;
-        transform: translateX(100%) scale(0.8);
+        transform: translateY(-4px) scale(0.98);
     }
 
     to {
         opacity: 1;
-        transform: translateX(0) scale(1);
+        transform: translateY(0) scale(1);
     }
 }
 
 @keyframes toastOut {
     from {
         opacity: 1;
-        transform: translateX(0) scale(1);
+        transform: translateY(0) scale(1);
     }
 
     to {
         opacity: 0;
-        transform: translateX(100%) scale(0.8);
+        transform: translateY(-4px) scale(0.98);
     }
 }
 
 .toast-enter {
-    animation: toastIn 0.5s var(--ease-spring) both;
+    animation: toastIn 150ms ease-out both;
 }
 
 .toast-exit {
-    animation: toastOut 0.4s var(--ease-smooth) both;
+    animation: toastOut 120ms ease-in both;
 }
 
-/* Page Transition */
 @keyframes fadeIn {
     from {
         opacity: 0;
-        transform: translateY(10px);
+        transform: translateY(4px);
     }
 
     to {
@@ -225,47 +334,17 @@ body {
 }
 
 .page-enter {
-    animation: fadeIn 0.4s var(--ease-spring);
+    animation: fadeIn 140ms ease-out;
 }
 
-/* Toggle Switch */
-.toggle-switch {
-    @apply relative inline-flex items-center cursor-pointer;
-}
+@media (prefers-reduced-motion: reduce) {
+    .page-enter,
+    .toast-enter,
+    .toast-exit {
+        animation: none;
+    }
 
-.toggle-switch input {
-    @apply sr-only;
-}
-
-.toggle-switch .slider {
-    @apply w-11 h-6 bg-gray-200 dark:bg-gray-700 rounded-full;
-    transition: all 0.2s;
-}
-
-.toggle-switch .slider::after {
-    content: '';
-    @apply absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full border border-gray-300 dark:border-gray-600;
-    transition: all 0.2s;
-}
-
-.toggle-switch input:checked+.slider {
-    @apply bg-primary;
-}
-
-.toggle-switch input:checked+.slider::after {
-    transform: translateX(100%);
-    @apply border-white;
-}
-
-.toggle-switch input:focus+.slider {
-    box-shadow: 0 0 0 4px rgba(251, 114, 153, 0.3);
-}
-
-/* Pre/Code Blocks */
-pre {
-    @apply bg-[#1e1e1e] text-gray-300 p-4 rounded-lg overflow-x-auto text-sm;
-}
-
-code {
-    @apply font-mono;
+    * {
+        transition-duration: 0.01ms !important;
+    }
 }

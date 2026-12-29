@@ -5,79 +5,101 @@
 
 import fs from 'fs';
 import path from 'path';
-import type { NapCatPluginContext, PluginLogger } from 'napcat-types/napcat-onebot/network/plugin-manger';
-import type { ActionMap } from 'napcat-types/napcat-onebot/action/index';
-import type { NetworkAdapterConfig } from 'napcat-types/napcat-onebot/config/config';
-import { DEFAULT_CONFIG, getDefaultConfig, DEFAULT_BROWSER_CONFIG } from '../config';
-import type { PluginConfig, BrowserConfig } from '../types';
+import { getDefaultConfig, DEFAULT_BROWSER_CONFIG } from '../config';
+import type {
+    PluginContext,
+    PluginLogger,
+    PluginConfig,
+    BrowserConfig,
+    BrowserIdChoice,
+} from '../types';
 
 /** 日志前缀 */
 const LOG_TAG = '[Puppeteer]';
 
 /** 类型守卫：判断是否为对象 */
 function isObject(v: unknown): v is Record<string, unknown> {
-    return v !== null && typeof v === 'object';
+    return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function normalizeBrowserId(v: unknown): BrowserIdChoice | undefined {
+    if (v === 'auto' || v === 'chrome' || v === 'edge' || v === 'chromium') return v;
+    return undefined;
 }
 
 /**
  * 配置清洗函数
- * 确保从文件读取的配置符合预期类型
+ * 确保从文件读取 / 接口提交的配置符合预期类型；未知字段丢弃，非法值保留 base 当前值
  */
-function sanitizeConfig(raw: unknown): PluginConfig {
-    if (!isObject(raw)) return getDefaultConfig();
-    const base = getDefaultConfig();
-    const out: PluginConfig = { ...base };
+export function sanitizeConfig(raw: unknown, baseConfig?: PluginConfig): PluginConfig {
+    const base = baseConfig
+        ? {
+            ...baseConfig,
+            browser: { ...DEFAULT_BROWSER_CONFIG, ...(baseConfig.browser || {}) },
+        }
+        : getDefaultConfig();
+    if (!isObject(raw)) return base;
+    const out: PluginConfig = {
+        ...base,
+        browser: { ...base.browser },
+    };
 
     // enabled
-    if (typeof (raw as Record<string, unknown>)['enabled'] === 'boolean') {
-        out.enabled = (raw as Record<string, unknown>)['enabled'] as boolean;
+    if (typeof raw['enabled'] === 'boolean') {
+        out.enabled = raw['enabled'];
     }
 
     // debug
-    if (typeof (raw as Record<string, unknown>)['debug'] === 'boolean') {
-        out.debug = (raw as Record<string, unknown>)['debug'] as boolean;
+    if (typeof raw['debug'] === 'boolean') {
+        out.debug = raw['debug'];
     }
 
     // browser config
-    const rawBrowser = (raw as Record<string, unknown>)['browser'];
+    const rawBrowser = raw['browser'];
     if (isObject(rawBrowser)) {
-        const browserConfig: BrowserConfig = { ...DEFAULT_BROWSER_CONFIG };
-        const b = rawBrowser as Record<string, unknown>;
+        const b = rawBrowser;
+        const browserConfig: BrowserConfig = { ...base.browser };
+
+        const browserId = normalizeBrowserId(b['browserId']);
+        if (browserId) browserConfig.browserId = browserId;
 
         if (typeof b['executablePath'] === 'string') {
-            browserConfig.executablePath = b['executablePath'];
+            browserConfig.executablePath = b['executablePath'].trim();
         }
         if (typeof b['browserWSEndpoint'] === 'string') {
-            browserConfig.browserWSEndpoint = b['browserWSEndpoint'];
+            browserConfig.browserWSEndpoint = b['browserWSEndpoint'].trim();
         }
         if (typeof b['headless'] === 'boolean') {
             browserConfig.headless = b['headless'];
         }
         if (Array.isArray(b['args'])) {
-            browserConfig.args = b['args'] as string[];
+            browserConfig.args = b['args']
+                .filter((x): x is string => typeof x === 'string')
+                .map((s) => s.trim())
+                .filter(Boolean);
         }
-        if (typeof b['maxPages'] === 'number' && b['maxPages'] > 0) {
-            browserConfig.maxPages = b['maxPages'];
+        if (typeof b['maxPages'] === 'number' && Number.isFinite(b['maxPages']) && b['maxPages'] > 0) {
+            browserConfig.maxPages = Math.min(64, Math.max(1, Math.round(b['maxPages'])));
         }
-        if (typeof b['timeout'] === 'number' && b['timeout'] > 0) {
-            browserConfig.timeout = b['timeout'];
+        if (typeof b['timeout'] === 'number' && Number.isFinite(b['timeout']) && b['timeout'] > 0) {
+            browserConfig.timeout = Math.min(10 * 60 * 1000, Math.max(1000, Math.round(b['timeout'])));
         }
-        if (typeof b['defaultViewportWidth'] === 'number' && b['defaultViewportWidth'] > 0) {
-            browserConfig.defaultViewportWidth = b['defaultViewportWidth'];
+        if (typeof b['defaultViewportWidth'] === 'number' && Number.isFinite(b['defaultViewportWidth']) && b['defaultViewportWidth'] > 0) {
+            browserConfig.defaultViewportWidth = Math.min(10000, Math.max(50, Math.round(b['defaultViewportWidth'])));
         }
-        if (typeof b['defaultViewportHeight'] === 'number' && b['defaultViewportHeight'] > 0) {
-            browserConfig.defaultViewportHeight = b['defaultViewportHeight'];
+        if (typeof b['defaultViewportHeight'] === 'number' && Number.isFinite(b['defaultViewportHeight']) && b['defaultViewportHeight'] > 0) {
+            browserConfig.defaultViewportHeight = Math.min(20000, Math.max(50, Math.round(b['defaultViewportHeight'])));
         }
-        if (typeof b['deviceScaleFactor'] === 'number' && b['deviceScaleFactor'] > 0) {
-            browserConfig.deviceScaleFactor = b['deviceScaleFactor'];
+        if (typeof b['deviceScaleFactor'] === 'number' && Number.isFinite(b['deviceScaleFactor']) && b['deviceScaleFactor'] > 0) {
+            browserConfig.deviceScaleFactor = Math.min(8, Math.max(0.25, b['deviceScaleFactor']));
         }
 
         // proxy config
         const rawProxy = b['proxy'];
         if (isObject(rawProxy)) {
-            const proxy = rawProxy as Record<string, unknown>;
+            const proxy = rawProxy;
             browserConfig.proxy = {
-                server: typeof proxy['server'] === 'string' ? proxy['server'] : undefined,
+                server: typeof proxy['server'] === 'string' ? proxy['server'].trim() : undefined,
                 username: typeof proxy['username'] === 'string' ? proxy['username'] : undefined,
                 password: typeof proxy['password'] === 'string' ? proxy['password'] : undefined,
                 bypassList: typeof proxy['bypassList'] === 'string' ? proxy['bypassList'] : undefined,
@@ -97,17 +119,13 @@ function sanitizeConfig(raw: unknown): PluginConfig {
 class PluginState {
     /** 日志器 */
     logger: PluginLogger | null = null;
-    /** NapCat actions 对象，用于调用 API */
-    actions: ActionMap | undefined;
-    /** 适配器名称 */
-    adapterName: string = '';
-    /** 网络配置 */
-    networkConfig: NetworkAdapterConfig | null = null;
+    /** 插件上下文（供浏览器适配层使用） */
+    ctx: PluginContext | null = null;
     /** 插件配置 */
-    config: PluginConfig = { ...DEFAULT_CONFIG };
+    config: PluginConfig = getDefaultConfig();
     /** 配置文件路径 */
     configPath: string = '';
-    /** 数据目录路径 */
+    /** 数据目录路径（data/<插件ID>） */
     dataPath: string = '';
     /** 插件名称 */
     pluginName: string = '';
@@ -121,7 +139,11 @@ class PluginState {
      */
     log(level: 'info' | 'warn' | 'error', msg: string, ...args: unknown[]): void {
         if (!this.logger) return;
-        this.logger[level](`${LOG_TAG} ${msg}`, ...args);
+        try {
+            this.logger[level](`${LOG_TAG} ${msg}`, ...args);
+        } catch {
+            /* 日志失败不影响业务 */
+        }
     }
 
     /**
@@ -137,36 +159,15 @@ class PluginState {
     }
 
     /**
-     * 调用 OneBot API
-     * @param api API 名称
-     * @param params 参数
-     * @returns API 返回结果
-     */
-    async callApi(api: string, params: Record<string, unknown>): Promise<any> {
-        if (!this.actions) {
-            this.log('error', `调用 API ${api} 失败: actions 未初始化`);
-            return null;
-        }
-        try {
-            const result = await (this.actions as any).call(api, params, this.adapterName, this.networkConfig);
-            return result;
-        } catch (error) {
-            this.log('error', `调用 API ${api} 失败:`, error);
-            throw error;
-        }
-    }
-
-    /**
      * 从 ctx 初始化状态
      */
-    initFromContext(ctx: NapCatPluginContext): void {
+    initFromContext(ctx: PluginContext): void {
+        this.ctx = ctx;
         this.logger = ctx.logger;
-        this.actions = ctx.actions;
-        this.adapterName = ctx.adapterName || '';
-        this.networkConfig = ctx.pluginManager?.config || null;
         this.configPath = ctx.configPath || '';
         this.pluginName = ctx.pluginName || '';
-        this.dataPath = ctx.configPath ? path.dirname(ctx.configPath) : path.join(process.cwd(), 'data', 'napcat-plugin-puppeteer');
+        this.dataPath = ctx.dataPath
+            || (ctx.configPath ? path.dirname(ctx.configPath) : path.join(process.cwd(), 'data', 'kz-plugin-puppeteer'));
         this.startTime = Date.now();
     }
 
@@ -196,45 +197,50 @@ class PluginState {
     /**
      * 加载配置
      */
-    loadConfig(ctx?: NapCatPluginContext): void {
+    loadConfig(ctx?: PluginContext): void {
         const configPath = ctx?.configPath || this.configPath;
         try {
-            if (typeof configPath === 'string' && fs.existsSync(configPath)) {
+            if (typeof configPath === 'string' && configPath && fs.existsSync(configPath)) {
                 const raw = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-                this.config = { ...getDefaultConfig(), ...sanitizeConfig(raw) };
-                this.logDebug('📄 已加载本地配置', { path: configPath });
+                this.config = sanitizeConfig(raw);
+                this.logDebug('已加载本地配置', { path: configPath });
             } else {
                 this.config = getDefaultConfig();
-                this.saveConfig(ctx);
-                this.logDebug('📄 配置文件不存在，已创建默认配置', { path: configPath });
+                if (configPath) this.saveConfig(ctx, this.config);
+                this.logDebug('配置文件不存在，已创建默认配置', { path: configPath });
             }
         } catch (error) {
-            this.log('error', '❌ 加载配置失败，使用默认配置:', error);
+            this.log('error', '加载配置失败，使用默认配置:', error);
             this.config = getDefaultConfig();
         }
         this.initialized = true;
     }
 
     /**
-     * 保存配置
+     * 保存配置（原子写：先写临时文件再 rename，避免断电/并发留下半截 JSON）
      */
-    saveConfig(ctx?: NapCatPluginContext, config?: PluginConfig): void {
+    saveConfig(ctx: PluginContext | undefined, config?: PluginConfig): void {
         const configPath = ctx?.configPath || this.configPath;
+        if (!configPath) return;
         const configToSave = config || this.config;
         try {
-            const configDir = path.dirname(String(configPath || './'));
+            const configDir = path.dirname(String(configPath));
             if (!fs.existsSync(configDir)) {
                 fs.mkdirSync(configDir, { recursive: true });
             }
-            fs.writeFileSync(
-                String(configPath || path.join(configDir, 'config.json')),
-                JSON.stringify(configToSave, null, 2),
-                'utf-8'
-            );
-            this.config = { ...configToSave };
-            this.logDebug('💾 配置已保存', { path: configPath });
+            const tmp = `${configPath}.tmp-${process.pid}`;
+            fs.writeFileSync(tmp, JSON.stringify(configToSave, null, 2), 'utf-8');
+            try {
+                fs.renameSync(tmp, configPath);
+            } catch {
+                // Windows 杀软/同步盘偶发锁文件导致 rename 失败：退回直接覆盖写
+                fs.writeFileSync(configPath, JSON.stringify(configToSave, null, 2), 'utf-8');
+                try { fs.unlinkSync(tmp); } catch { /* ignore */ }
+            }
+            this.config = configToSave;
+            this.logDebug('配置已保存', { path: configPath });
         } catch (error) {
-            this.log('error', '❌ 保存配置失败:', error);
+            this.log('error', '保存配置失败:', error);
         }
     }
 
@@ -242,20 +248,29 @@ class PluginState {
      * 获取当前配置的副本
      */
     getConfig(): PluginConfig {
-        return { ...this.config };
+        return JSON.parse(JSON.stringify(this.config));
     }
 
     /**
-     * 合并并设置配置
+     * 获取当前配置的只读引用（内部使用）
      */
-    setConfig(ctx: NapCatPluginContext | undefined, partialConfig: Partial<PluginConfig>): void {
-        // 处理嵌套的 browser 配置
-        if (partialConfig.browser) {
-            this.config.browser = { ...this.config.browser, ...partialConfig.browser };
-            delete partialConfig.browser;
+    get current(): PluginConfig {
+        return this.config;
+    }
+
+    /**
+     * 合并并设置配置（深合并一层 browser；保存前做类型清洗）
+     */
+    setConfig(ctx: PluginContext | undefined, partialConfig: Partial<PluginConfig> & Record<string, any>): PluginConfig {
+        const partial = isObject(partialConfig) ? partialConfig : {};
+        const mergedRaw: Record<string, unknown> = { ...this.config, ...partial };
+        if (isObject(partial['browser'])) {
+            mergedRaw['browser'] = { ...this.config.browser, ...(partial['browser'] as Record<string, unknown>) };
         }
-        this.config = { ...this.config, ...partialConfig } as PluginConfig;
+        const next = sanitizeConfig(mergedRaw, this.config);
+        this.config = next;
         if (ctx) this.saveConfig(ctx);
+        return next;
     }
 }
 
