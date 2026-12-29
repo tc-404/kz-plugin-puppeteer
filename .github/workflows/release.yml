@@ -1,7 +1,7 @@
 name: 发布正式版
 
 # 在 GitHub 上发布 Release 时触发：自动构建并打 zip，上传到该 Release 的附件区。
-# 与 官方 - 钙妻 同一套机制：checkout Release 对应的 tag → 构建 → pack.py 打 zip → gh release upload。
+# 与 官方 - 钙妻 同一套机制：检出 Release 对应分支 → 构建 → pack.py 打 zip → gh release upload。
 on:
   release:
     types: [published]
@@ -13,10 +13,10 @@ jobs:
   build-and-attach:
     runs-on: ubuntu-latest
     steps:
-      - name: 检出仓库（使用 Release 对应的 tag）
+      - name: 检出仓库（Release 对应分支，回退到 tag）
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ github.event.release.target_commitish || github.event.release.tag_name }}
 
       - name: 安装 Node.js
         uses: actions/setup-node@v4
@@ -31,8 +31,13 @@ jobs:
       - name: 安装根目录依赖
         run: npm ci
 
-      - name: 类型检查
-        run: npm test
+      - name: 安装 WebUI 依赖（独立 package.json）
+        run: npm --prefix src/webui ci
+
+      - name: 类型检查（后端 + WebUI）
+        run: |
+          npm test
+          npx tsc -p src/webui/tsconfig.json --noEmit
 
       - name: 构建插件（后端打包 + WebUI 构建 + 组装 dist/）
         run: npm run build
