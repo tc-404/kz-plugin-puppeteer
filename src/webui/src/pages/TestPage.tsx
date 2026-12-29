@@ -144,7 +144,7 @@ function defaultTemplateData(): string {
         stat1: '12,860',
         stat2: '86 ms',
         stat3: '8 / 10',
-        footer: 'v1.1.0 · 稳定版',
+        footer: 'v1.1.1 · 稳定版',
     }, null, 2)
 }
 

@@ -811,6 +811,16 @@ interface AcquiredPage {
     shared: boolean;
 }
 
+/** 共享页面（Android 控制台 WebView）的原始地址：排除启动页 / about:blank，优先回到控制台首页 */
+function resolveSharedOriginalUrl(currentUrl: string): string {
+    const port = pluginState.ctx?.frameworkEnv?.adminPort;
+    const fallback = port ? `http://127.0.0.1:${port}/` : '';
+    if (!currentUrl || currentUrl === 'about:blank' || currentUrl.includes('/android_asset/splash.html')) {
+        return fallback || 'about:blank';
+    }
+    return currentUrl;
+}
+
 async function acquirePage(): Promise<AcquiredPage> {
     await acquireSlot();
     try {
@@ -826,7 +836,17 @@ async function acquirePage(): Promise<AcquiredPage> {
             const page = pages[0] ?? await browser.newPage();
             await applyProxyAuth(page);
             if (sharedPageOriginalUrl === null) {
-                try { sharedPageOriginalUrl = page.url() || 'about:blank'; } catch { sharedPageOriginalUrl = 'about:blank'; }
+                try { sharedPageOriginalUrl = resolveSharedOriginalUrl(page.url()); } catch { sharedPageOriginalUrl = resolveSharedOriginalUrl(''); }
+            }
+            // Android WebView 退到后台后不产帧，CDP 导航/截图会一直挂起到超时；
+            // 提前识别并给出明确错误，避免用户只看到「超时」而不知道要回到 App 前台。
+            try {
+                const visibility = await page.evaluate(() => document.visibilityState);
+                if (visibility === 'hidden') {
+                    throw new Error('咔咔珂 Android 已切到后台，系统 WebView 暂停绘制，无法截图；请回到咔咔珂 App 前台重试，或在插件设置里填写远程浏览器地址');
+                }
+            } catch (e) {
+                if (e instanceof Error && e.message.includes('咔咔珂 Android 已切到后台')) throw e;
             }
             return { page, shared: true };
         }
@@ -841,7 +861,7 @@ async function acquirePage(): Promise<AcquiredPage> {
             if (!pages[0]) throw e;
             sharedPageMode = true;
             if (sharedPageOriginalUrl === null) {
-                try { sharedPageOriginalUrl = pages[0].url() || 'about:blank'; } catch { sharedPageOriginalUrl = 'about:blank'; }
+                try { sharedPageOriginalUrl = resolveSharedOriginalUrl(pages[0].url()); } catch { sharedPageOriginalUrl = resolveSharedOriginalUrl(''); }
             }
             pluginState.logDebug('新建标签页失败，回退为复用共享页面并串行渲染');
             return { page: pages[0], shared: true };
@@ -856,13 +876,23 @@ async function releasePage(acquired: AcquiredPage): Promise<void> {
     const { page, shared } = acquired;
     try {
         if (shared) {
-            // 共享页面（Android WebView / 单页浏览器）：恢复原地址，避免把宿主页面留在渲染结果上
-            if (sharedPageOriginalUrl && page.url() !== sharedPageOriginalUrl) {
+            // 共享页面（Android 控制台 WebView / 单页浏览器）：
+            // 1) 清除 Emulation 设备指标覆盖，否则宿主 WebView 的显示分辨率会被永久改掉；
+            // 2) 恢复原控制台地址；
+            // 3) 清空导航历史，否则系统返回键会退回刚才的渲染结果页；
+            // 4) 清掉渲染时附加的 HTTP 头。
+            let client: Awaited<ReturnType<Page['createCDPSession']>> | null = null;
+            try { client = await page.createCDPSession(); } catch { /* ignore */ }
+            try { await client?.send('Emulation.clearDeviceMetricsOverride'); } catch { /* ignore */ }
+            if (sharedPageOriginalUrl && sharedPageOriginalUrl !== 'about:blank' && page.url() !== sharedPageOriginalUrl) {
                 await Promise.race([
-                    page.goto(sharedPageOriginalUrl, { waitUntil: 'domcontentloaded', timeout: 8000 }).catch(() => { /* ignore */ }),
-                    new Promise((resolve) => setTimeout(resolve, 9000)),
+                    page.goto(sharedPageOriginalUrl, { waitUntil: 'domcontentloaded', timeout: 10000 }).catch(() => { /* ignore */ }),
+                    new Promise((resolve) => setTimeout(resolve, 11000)),
                 ]);
             }
+            try { await client?.send('Page.resetNavigationHistory'); } catch { /* ignore */ }
+            try { await client?.detach(); } catch { /* ignore */ }
+            try { await page.setExtraHTTPHeaders({}); } catch { /* ignore */ }
         } else {
             try { await page.close(); } catch { /* ignore */ }
         }
@@ -957,14 +987,12 @@ export async function screenshot<
         const config = pluginState.config.browser;
         const timeout = options.pageGotoParams?.timeout || config.timeout || 30000;
 
-        // 设置视口
-        if (options.setViewport) {
+        // 设置视口：共享页面（Android 控制台 WebView）绝不调用 setViewport，
+        // 否则 Emulation.setDeviceMetricsOverride 会改写宿主 WebView 的显示分辨率。
+        if (!acquired.shared && options.setViewport) {
             const viewport = getDefaultViewport(config, options.setViewport);
             pluginState.logDebug('设置视口:', viewport);
             await page.setViewport(viewport);
-        } else if (sharedPageMode) {
-            // 共享页面可能被前一次渲染改过视口，恢复默认视口
-            try { await page.setViewport(getDefaultViewport(config)); } catch { /* ignore */ }
         }
 
         // 额外的 HTTP 头
@@ -1060,8 +1088,8 @@ export async function screenshot<
         const box = await element.boundingBox();
         pluginState.logDebug('元素边界:', box);
 
-        // 更新视口以适应元素
-        if (box) {
+        // 更新视口以适应元素（共享 WebView 除外，只用 clip 截图，不改宿主视口）
+        if (box && !acquired.shared) {
             await page.setViewport(getDefaultViewport(config, {
                 width: Math.ceil(box.width) || undefined,
                 height: Math.ceil(box.height) || undefined,

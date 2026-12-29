@@ -25,7 +25,7 @@ import {
 import { startBrowserInstall, getInstallJob, cancelBrowserInstall } from './services/browser-install';
 import type { PluginContext, ScreenshotOptions } from './types';
 
-export const PLUGIN_VERSION = '1.1.0';
+export const PLUGIN_VERSION = '1.1.1';
 
 /** 框架配置 UI Schema：咔咔珂控制台会读取此导出来展示配置弹窗 */
 export const plugin_config_ui: any[] = [];

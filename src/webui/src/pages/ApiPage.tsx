@@ -118,7 +118,7 @@ const apiEndpoints: { section: string; icon: React.ReactNode; items: ApiEndpoint
   "code": 0,
   "data": {
     "pluginName": "kz-plugin-puppeteer",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "uptime": 128000,
     "uptimeFormatted": "2分钟8秒",
     "enabled": true,
